@@ -20,6 +20,7 @@ publish = false
 
 [workspace.dependencies]
 volun-core = { path = "crates/volun-core" }
+volun-dynamic = { path = "crates/volun-dynamic" }
 
 [profile.wasm]
 inherits = "release"

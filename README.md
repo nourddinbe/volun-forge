@@ -44,7 +44,18 @@ const maze = Maze.square(40, 30).generate("wilson", { seed: 42 });
 const walls = maze.walls(); // one byte for each cell
 ```
 
-A bit that is set is a wall: 1 is up, 2 is right, 4 is down and 8 is left. The package is not on npm yet. `make npm` builds it in `target/npm`, and `make web` opens an example.
+A bit that is set is a wall: 1 is up, 2 is right, 4 is down and 8 is left.
+
+A maze can change over time. The page decides how long a tick lasts, and the exit can always be reached.
+
+```js
+const moving = Maze.square(40, 30).generate("wilson", { seed: 42, braid: 30 }).dynamic();
+moving.rotate({ every: 60, x: 5, y: 5, size: 5, turn: "clockwise" });
+const warned = moving.announce(20); // the cells that change in the next 20 ticks
+const changed = moving.tick(); // the cells that have just changed
+```
+
+The rules are `rotate`, `shift` and `doors`. The package is not on npm yet. `make npm` builds it in `target/npm`, and `make web` opens an example.
 
 ## Try it
 

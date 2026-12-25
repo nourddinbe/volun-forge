@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 .PHONY: help check fmt lint test test-scripts bench bench-report demo npm test-npm web doc clean
 
-WASM_LIMIT := 45000
+WASM_LIMIT := 60000
 
 help: ## list the commands
 	@awk -F":.*## " '/^[a-z-]+:.*## /{printf "%-14s%s\n", $$1, $$2}' $(MAKEFILE_LIST)

@@ -37,7 +37,9 @@ impl Event {
         }
     }
 
-    pub(crate) const fn cells(&self) -> Option<(CellId, CellId)> {
+    /// Returns the two cells of the wall, or `None` when the event is not of a wall.
+    #[must_use]
+    pub const fn cells(&self) -> Option<(CellId, CellId)> {
         match *self {
             Self::WallOpened(a, b) | Self::WallClosed(a, b) => Some((a, b)),
             Self::SectorRotated { .. } => None,

@@ -11,11 +11,27 @@
 //! const maze = Maze.square(40, 30).generate("wilson", { seed: 42 });
 //! const walls = maze.walls();
 //! ```
+//!
+//! [`Maze::dynamic`] gives a maze that changes over time. It counts ticks, and
+//! the page decides how long a tick lasts.
+//!
+//! ```js
+//! const moving = maze.dynamic();
+//! moving.rotate({ every: 60, x: 5, y: 5, size: 5, turn: "clockwise" });
+//! const warned = moving.announce(20);
+//! const changed = moving.tick();
+//! ```
 
+mod dynamic;
 mod number;
+mod options;
+#[cfg(test)]
+mod testing;
 mod walls;
 
-use volun_core::{Algorithm, Percent, Seed, ShareCode, SquareGrid};
+pub use dynamic::DynamicMaze;
+
+use volun_core::{Algorithm, Seed, ShareCode, SquareGrid};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -24,19 +40,10 @@ const GENERATE_OPTIONS: &str = r"
 export interface GenerateOptions {
   /** A whole number from 0. Above `Number.MAX_SAFE_INTEGER` it must be a bigint. */
   seed: number | bigint;
+  /** The percent of dead ends that become loops, from 0 to 100. Without it, 0. */
+  braid?: number;
 }
 ";
-
-#[wasm_bindgen]
-extern "C" {
-    /// The options of [`MazeBuilder::generate`], an object with a `seed`.
-    #[wasm_bindgen(typescript_type = "GenerateOptions")]
-    #[derive(Debug)]
-    pub type GenerateOptions;
-
-    #[wasm_bindgen(method, getter, structural, catch)]
-    fn seed(this: &GenerateOptions) -> Result<JsValue, JsValue>;
-}
 
 /// A maze that is made, ready to be drawn.
 #[wasm_bindgen]
@@ -109,6 +116,14 @@ impl Maze {
     pub fn walls(&self) -> Vec<u8> {
         walls::walls(&self.maze)
     }
+
+    /// Returns a maze that starts as this one and changes over time.
+    ///
+    /// This maze does not change with it.
+    #[must_use]
+    pub fn dynamic(&self) -> DynamicMaze {
+        DynamicMaze::new(self.maze.clone())
+    }
 }
 
 #[wasm_bindgen]
@@ -120,18 +135,19 @@ impl MazeBuilder {
     ///
     /// # Errors
     ///
-    /// Throws an `Error` when the algorithm is not known, and when the seed is
-    /// not a whole number of 64 bits.
-    pub fn generate(&self, algorithm: &str, options: &GenerateOptions) -> Result<Maze, JsError> {
+    /// Throws an `Error` when the algorithm is not known, when the seed is not a
+    /// whole number of 64 bits, and when the braid is not from 0 to 100.
+    pub fn generate(
+        &self,
+        algorithm: &str,
+        #[wasm_bindgen(unchecked_param_type = "GenerateOptions")] options: &JsValue,
+    ) -> Result<Maze, JsError> {
         let algorithm = Algorithm::from_name(algorithm)
             .ok_or_else(|| JsError::new(&unknown_algorithm(algorithm)))?;
-        let seed = options
-            .seed()
-            .ok()
-            .and_then(|seed| number::whole(&seed))
-            .ok_or_else(|| JsError::new("the seed must be a whole number of 64 bits"))?;
+        let seed = Seed::new(options::whole(options, "seed")?);
+        let braid = options::percent(options, "braid")?;
         let (width, height) = (self.grid.width(), self.grid.height());
-        let code = ShareCode::new(algorithm, width, height, Seed::new(seed), Percent::NONE);
+        let code = ShareCode::new(algorithm, width, height, seed, braid);
         Ok(Maze {
             maze: code.build()?,
         })
