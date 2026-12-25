@@ -941,6 +941,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "volun-wasm"
+version = "0.0.0"
+dependencies = [
+ "volun-core",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "wait-timeout"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

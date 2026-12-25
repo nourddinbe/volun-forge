@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Volun Forge on the web</title>
+    <script type="importmap">
+      { "imports": { "@volun/forge": "./forge/volun_forge.js" } }
+    </script>
+    <script type="module" src="main.js"></script>
+  </head>
+  <body>
+    <p>
+      <label>Seed <input id="seed" type="number" min="0" value="42"></label>
+      <output id="error"></output>
+    </p>
+    <canvas id="maze"></canvas>
+  </body>
+</html>
