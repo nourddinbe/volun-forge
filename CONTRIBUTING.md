@@ -64,4 +64,4 @@ The minimum version of Rust is the `rust-version` of `Cargo.toml`. The CI builds
 - A large goal is an issue with sub-issues, one for each stage.
 - Every issue has the sections Why, What, Acceptance criteria and Out of scope.
 - Every issue has one `type:` label and one `area:` label. Add a `priority:` label only when it is not normal.
-- Issues and the project board are in the [Volun Forge project](https://github.com/users/nbenhadi/projects/2).
+- Issues and the project board are in the [Volun Forge project](https://github.com/users/nourddinbe/projects/2).
