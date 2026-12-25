@@ -1,10 +1,49 @@
 use std::io::{IsTerminal, Read, Stdin};
 
-use anyhow::{Context, Result, ensure};
-use volun_core::{Maze, SquareGrid};
+use anyhow::{Context, Result, bail, ensure};
+use volun_core::{
+    GridKind, HexagonalGrid, Maze, PolarGrid, ShareCode, SquareGrid, ToroidalGrid, TriangularGrid,
+};
 
 use crate::cli::{Command, GenArgs, SolveArgs};
+use crate::grid::CliGrid;
 use crate::{render, solver};
+
+const NOT_A_MAZE: &str = "the input is not a maze";
+
+macro_rules! on_grid {
+    ($kind:expr, $run:ident($($argument:expr),*)) => {
+        match $kind {
+            GridKind::Square => $run::<SquareGrid>($($argument),*),
+            GridKind::Toroidal => $run::<ToroidalGrid>($($argument),*),
+            GridKind::Hexagonal => $run::<HexagonalGrid>($($argument),*),
+            GridKind::Triangular => $run::<TriangularGrid>($($argument),*),
+            GridKind::Polar => $run::<PolarGrid>($($argument),*),
+            other => bail!("the app does not know the {other} grid"),
+        }
+    };
+}
+
+enum Source {
+    Code(ShareCode),
+    Json(String),
+}
+
+impl Source {
+    fn grid(&self) -> Result<GridKind> {
+        match self {
+            Self::Code(code) => Ok(code.grid()),
+            Self::Json(text) => GridKind::of_json(text).context(NOT_A_MAZE),
+        }
+    }
+
+    fn maze<G: CliGrid>(&self) -> Result<Maze<G>> {
+        match self {
+            Self::Code(code) => Ok(code.build()?),
+            Self::Json(text) => Maze::from_json(text).context(NOT_A_MAZE),
+        }
+    }
+}
 
 pub(crate) fn run(command: Command) -> Result<()> {
     match command {
@@ -14,13 +53,22 @@ pub(crate) fn run(command: Command) -> Result<()> {
 }
 
 fn generate(args: &GenArgs) -> Result<()> {
-    let maze = args.maze.share_code().build()?;
-    render::emit(&maze, None, &args.output)
+    let code = args.maze.share_code()?;
+    on_grid!(code.grid(), generate_on(&code, args))
+}
+
+fn generate_on<G: CliGrid>(code: &ShareCode, args: &GenArgs) -> Result<()> {
+    render::emit(&code.build::<G>()?, None, &args.output)
 }
 
 fn solve(args: &SolveArgs) -> Result<()> {
-    let maze = load(args)?;
-    let solution = solver::solve(args.solver, &maze);
+    let source = load(args)?;
+    on_grid!(source.grid()?, solve_on(&source, args))
+}
+
+fn solve_on<G: CliGrid>(source: &Source, args: &SolveArgs) -> Result<()> {
+    let maze = source.maze::<G>()?;
+    let solution = solver::solve(args.solver, &maze)?;
     ensure!(
         solution.path().is_some(),
         "the exit cannot be reached from the entry"
@@ -28,16 +76,16 @@ fn solve(args: &SolveArgs) -> Result<()> {
     render::emit(&maze, Some(&solution), &args.output)
 }
 
-fn load(args: &SolveArgs) -> Result<Maze<SquareGrid>> {
-    if let Some(code) = &args.code {
-        return Ok(code.build()?);
+fn load(args: &SolveArgs) -> Result<Source> {
+    if let Some(code) = args.code {
+        return Ok(Source::Code(code));
     }
     let text = if let Some(path) = &args.input {
         std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?
     } else {
         read_all(&mut std::io::stdin())?
     };
-    Maze::from_json(&text).context("the input is not a maze")
+    Ok(Source::Json(text))
 }
 
 trait Input: Read {

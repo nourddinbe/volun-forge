@@ -7,7 +7,7 @@ use std::process::{Command, Output, Stdio};
 use volun_core::solvers::{
     AStar, BidirectionalBreadthFirst, BreadthFirst, DepthFirst, Dijkstra, GreedyBestFirst,
 };
-use volun_core::{Algorithm, Maze, Percent, Seed, ShareCode, SquareGrid};
+use volun_core::{Algorithm, GridKind, Maze, Percent, PolarGrid, Seed, ShareCode, SquareGrid};
 
 fn volun(args: &[&str], stdin: &str) -> Result<Output, Box<dyn std::error::Error>> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_volun"))
@@ -392,5 +392,215 @@ fn the_help_lists_the_commands() -> Result<(), Box<dyn std::error::Error>> {
     let help = text(&output.stdout);
     assert!(help.contains("gen") && help.contains("solve"));
     assert_eq!(volun(&[], "")?.status.code(), Some(2));
+    Ok(())
+}
+
+const GRID_CODES: [(&str, &[&str], &str); 5] = [
+    (
+        "square",
+        &["--width", "7", "--height", "6"],
+        "VF1-wilson-7x6-42",
+    ),
+    (
+        "toroidal",
+        &["--width", "7", "--height", "6"],
+        "VF1-wilson-toroidal-7x6-42",
+    ),
+    (
+        "hexagonal",
+        &["--width", "7", "--height", "6"],
+        "VF1-wilson-hexagonal-7x6-42",
+    ),
+    (
+        "triangular",
+        &["--width", "7", "--height", "6"],
+        "VF1-wilson-triangular-7x6-42",
+    ),
+    ("polar", &["--rings", "5"], "VF1-wilson-polar-5-42"),
+];
+
+fn drawn_codes() -> impl Iterator<Item = (&'static str, &'static str)> {
+    GRID_CODES
+        .into_iter()
+        .filter(|(grid, _, _)| *grid != "toroidal")
+        .map(|(grid, _, code)| (grid, code))
+}
+
+fn stdout_of(args: &[&str], stdin: &str) -> Result<String, Box<dyn std::error::Error>> {
+    let output = volun(args, stdin)?;
+    assert!(
+        output.status.success(),
+        "{args:?}: {}",
+        text(&output.stderr)
+    );
+    Ok(text(&output.stdout))
+}
+
+fn assert_refused(args: &[&str], reason: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let output = volun(args, "")?;
+    let message = text(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{args:?}: {message}");
+    assert_eq!(text(&output.stdout), "", "{args:?}");
+    assert!(message.contains(reason), "{args:?}: {message}");
+    Ok(())
+}
+
+#[test]
+fn the_grid_tests_cover_every_grid_of_the_library() {
+    let names: Vec<_> = GridKind::ALL.iter().map(|kind| kind.name()).collect();
+    assert_eq!(GRID_CODES.map(|(name, _, _)| name).as_slice(), names);
+}
+
+#[test]
+fn gen_makes_the_maze_of_the_share_code_on_every_grid() -> Result<(), Box<dyn std::error::Error>> {
+    for (grid, size, code) in GRID_CODES {
+        let mut args = vec!["gen", "--grid", grid, "--seed", "42", "--format", "json"];
+        args.extend(size);
+        assert_eq!(
+            stdout_of(&args, "")?,
+            stdout_of(&["gen", "--code", code, "--format", "json"], "")?,
+            "{grid}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn gen_gives_the_json_and_the_svg_of_the_library_on_a_polar_grid()
+-> Result<(), Box<dyn std::error::Error>> {
+    let maze: Maze<PolarGrid> = "VF1-wilson-polar-5-42".parse::<ShareCode>()?.build()?;
+    let args = ["gen", "--grid", "polar", "--rings", "5", "--seed", "42"];
+    let json = stdout_of(&[&args[..], &["--format", "json"]].concat(), "")?;
+    assert_eq!(Maze::<PolarGrid>::from_json(&json)?, maze);
+    let svg = stdout_of(&[&args[..], &["--format", "svg"]].concat(), "")?;
+    assert_eq!(svg, maze.to_svg());
+    Ok(())
+}
+
+#[test]
+fn gen_writes_png_on_every_grid_that_can_be_drawn() -> Result<(), Box<dyn std::error::Error>> {
+    for (grid, code) in drawn_codes() {
+        let file = scratch(&format!("{grid}.png"));
+        let path = file.to_string_lossy().into_owned();
+        stdout_of(
+            &["gen", "--code", code, "--format", "png", "--output", &path],
+            "",
+        )?;
+        assert!(std::fs::read(&file)?.starts_with(b"\x89PNG"), "{grid}");
+        std::fs::remove_file(file)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn every_grid_has_a_size_and_a_format_when_they_are_not_given()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (grid, _, _) in GRID_CODES {
+        let start = match grid {
+            "square" => "+---",
+            "toroidal" => "{",
+            _ => "<svg",
+        };
+        assert!(
+            stdout_of(&["gen", "--grid", grid], "")?.starts_with(start),
+            "{grid}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn ascii_is_refused_where_it_cannot_draw_the_grid() -> Result<(), Box<dyn std::error::Error>> {
+    for (_, _, code) in &GRID_CODES[1..] {
+        for command in ["gen", "solve"] {
+            assert_refused(
+                &[command, "--code", code, "--format", "ascii"],
+                "the format ascii only draws a square grid",
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn solve_draws_the_same_path_from_a_share_code_and_from_json_on_every_grid_that_can_be_drawn()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (grid, code) in drawn_codes() {
+        let json = stdout_of(&["gen", "--code", code, "--format", "json"], "")?;
+        let plain = stdout_of(&["gen", "--code", code, "--format", "svg"], "")?;
+        for solver in ["bfs", "bidirectional-bfs", "dijkstra", "dfs"] {
+            let args = ["solve", "--solver", solver, "--format", "svg"];
+            let from_json = stdout_of(&args, &json)?;
+            let from_code = stdout_of(&[&args[..], &["--code", code]].concat(), "")?;
+            assert_eq!(from_json, from_code, "{grid} {solver}");
+            assert_ne!(from_json, plain, "{grid} {solver}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_solver_that_needs_a_square_grid_is_refused_on_another()
+-> Result<(), Box<dyn std::error::Error>> {
+    for (_, _, code) in &GRID_CODES[1..] {
+        for solver in ["a-star", "greedy"] {
+            assert_refused(
+                &["solve", "--code", code, "--solver", solver],
+                "only work on a square grid",
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_toroidal_grid_is_read_but_not_drawn() -> Result<(), Box<dyn std::error::Error>> {
+    let reason = "a toroidal grid cannot be drawn";
+    let code = "VF1-wilson-toroidal-7x6-42";
+    let file = scratch("toroidal.png");
+    let path = file.to_string_lossy().into_owned();
+    for command in ["gen", "solve"] {
+        assert_refused(&[command, "--code", code, "--format", "svg"], reason)?;
+        assert_refused(
+            &[
+                command, "--code", code, "--format", "png", "--output", &path,
+            ],
+            reason,
+        )?;
+    }
+    assert!(!file.exists());
+    assert_refused(&["solve", "--code", code], reason)
+}
+
+#[test]
+fn an_algorithm_that_the_grid_cannot_use_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+    assert_refused(
+        &["gen", "--grid", "polar", "--algo", "eller"],
+        "the algorithm eller does not work on a polar grid",
+    )
+}
+
+#[test]
+fn a_size_that_the_grid_does_not_take_is_refused() -> Result<(), Box<dyn std::error::Error>> {
+    assert_refused(&["gen", "--grid", "polar", "--width", "9"], "takes --rings")?;
+    assert_refused(
+        &["gen", "--grid", "hexagonal", "--rings", "9"],
+        "takes --width and --height",
+    )?;
+    assert_refused(&["gen", "--grid", "polar", "--rings", "0"], "error: ")?;
+    assert_refused(
+        &["gen", "--grid", "polar", "--rings", "4294967295"],
+        "error: ",
+    )
+}
+
+#[test]
+fn gen_says_which_grids_there_are_when_it_does_not_know_one()
+-> Result<(), Box<dyn std::error::Error>> {
+    let output = volun(&["gen", "--grid", "round"], "")?;
+    assert_eq!(output.status.code(), Some(2));
+    for kind in GridKind::ALL {
+        assert!(text(&output.stderr).contains(kind.name()), "{kind}");
+    }
     Ok(())
 }

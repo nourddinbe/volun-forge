@@ -1,13 +1,16 @@
 use std::path::PathBuf;
 
+use anyhow::{Result, ensure};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use volun_core::{Algorithm, Percent, Seed, ShareCode};
+use volun_core::{Algorithm, GridKind, GridSize, Percent, Seed, ShareCode};
 
 use crate::solver::SolverName;
 
 const DEFAULT_ALGORITHM: &str = "wilson";
+const DEFAULT_GRID: &str = "square";
 const DEFAULT_WIDTH: u32 = 20;
 const DEFAULT_HEIGHT: u32 = 10;
+const DEFAULT_RINGS: u32 = 10;
 const DEFAULT_SEED: u64 = 0;
 const DEFAULT_BRAID: u8 = 0;
 const DEFAULT_CELL_SIZE: u32 = 16;
@@ -58,10 +61,17 @@ pub(crate) struct SolveArgs {
 pub(crate) struct MazeArgs {
     #[arg(
         long,
-        conflicts_with_all = ["algo", "width", "height", "seed", "braid"],
+        conflicts_with_all = ["grid", "algo", "width", "height", "rings", "seed", "braid"],
         help = "Make the maze of a share code, as VF1-wilson-20x10-42"
     )]
     pub(crate) code: Option<ShareCode>,
+    #[arg(
+        long,
+        default_value = DEFAULT_GRID,
+        value_parser = parse_grid,
+        help = "The shape of the grid"
+    )]
+    grid: GridKind,
     #[arg(
         long,
         default_value = DEFAULT_ALGORITHM,
@@ -69,10 +79,12 @@ pub(crate) struct MazeArgs {
         help = "The algorithm that makes the maze"
     )]
     algo: Algorithm,
-    #[arg(long, default_value_t = DEFAULT_WIDTH, help = "Cells in a row")]
-    width: u32,
-    #[arg(long, default_value_t = DEFAULT_HEIGHT, help = "Cells in a column")]
-    height: u32,
+    #[arg(long, help = format!("Cells in a row, not for polar [default: {DEFAULT_WIDTH}]"))]
+    width: Option<u32>,
+    #[arg(long, help = format!("Cells in a column, not for polar [default: {DEFAULT_HEIGHT}]"))]
+    height: Option<u32>,
+    #[arg(long, help = format!("Rings of a polar grid [default: {DEFAULT_RINGS}]"))]
+    rings: Option<u32>,
     #[arg(long, default_value_t = DEFAULT_SEED, help = "The number that decides the maze")]
     seed: u64,
     #[arg(
@@ -86,8 +98,12 @@ pub(crate) struct MazeArgs {
 
 #[derive(Debug, Args)]
 pub(crate) struct OutputArgs {
-    #[arg(long, value_enum, default_value_t = Format::Ascii, help = "How to draw the maze")]
-    pub(crate) format: Format,
+    #[arg(
+        long,
+        value_enum,
+        help = "How to write the maze [default: square: ascii, toroidal: json, others: svg]"
+    )]
+    pub(crate) format: Option<Format>,
     #[arg(long, help = "Write to this file. Without it, to the standard output")]
     pub(crate) output: Option<PathBuf>,
     #[arg(
@@ -107,28 +123,55 @@ pub(crate) enum Format {
 }
 
 impl MazeArgs {
-    pub(crate) fn share_code(&self) -> ShareCode {
-        self.code.unwrap_or_else(|| {
-            ShareCode::new(
-                self.algo,
-                self.width,
-                self.height,
-                Seed::new(self.seed),
-                Percent::new(self.braid),
-            )
+    pub(crate) fn share_code(&self) -> Result<ShareCode> {
+        if let Some(code) = self.code {
+            return Ok(code);
+        }
+        Ok(ShareCode::on(
+            self.grid,
+            self.size()?,
+            self.algo,
+            Seed::new(self.seed),
+            Percent::new(self.braid),
+        )?)
+    }
+
+    fn size(&self) -> Result<GridSize> {
+        if self.grid == GridKind::Polar {
+            ensure!(
+                self.width.is_none() && self.height.is_none(),
+                "a polar grid takes --rings, not --width and --height"
+            );
+            return Ok(GridSize::Rings(self.rings.unwrap_or(DEFAULT_RINGS)));
+        }
+        ensure!(
+            self.rings.is_none(),
+            "a {} grid takes --width and --height, not --rings",
+            self.grid
+        );
+        Ok(GridSize::Rectangle {
+            width: self.width.unwrap_or(DEFAULT_WIDTH),
+            height: self.height.unwrap_or(DEFAULT_HEIGHT),
         })
     }
 }
 
 fn parse_algorithm(name: &str) -> Result<Algorithm, String> {
     Algorithm::from_name(name).ok_or_else(|| {
-        let names: Vec<&str> = Algorithm::ALL
-            .iter()
-            .map(|algorithm| algorithm.name())
-            .collect();
-        format!(
-            "unknown algorithm \"{name}\", use one of: {}",
-            names.join(", ")
-        )
+        let names = Algorithm::ALL.iter().map(|algorithm| algorithm.name());
+        unknown("algorithm", name, names)
     })
+}
+
+fn parse_grid(name: &str) -> Result<GridKind, String> {
+    GridKind::from_name(name)
+        .ok_or_else(|| unknown("grid", name, GridKind::ALL.iter().map(|kind| kind.name())))
+}
+
+fn unknown(what: &str, name: &str, names: impl Iterator<Item = &'static str>) -> String {
+    let names: Vec<_> = names.collect();
+    format!(
+        "unknown {what} \"{name}\", use one of: {}",
+        names.join(", ")
+    )
 }
