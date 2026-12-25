@@ -1,7 +1,7 @@
 [package]
 name = "volun-wasm"
 version = "0.0.0"
-description = "The bindings of Volun Forge for JavaScript: make mazes on the web."
+description = "The bindings of Volun Forge for JavaScript: make mazes on the web and change them."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -19,4 +19,5 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 volun-core.workspace = true
+volun-dynamic.workspace = true
 wasm-bindgen = "0.2.130"

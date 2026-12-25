@@ -84,11 +84,19 @@ impl<G: Grid> DynamicMaze<G> {
         every: Every,
         mutation: M,
     ) -> Self {
+        self.add_rule(every, mutation);
+        self
+    }
+
+    /// Adds a rule to a maze that is already in use.
+    ///
+    /// It is as [`with_rule`](Self::with_rule), and the clock does not go back:
+    /// the rule is due at the multiples of its interval that are still to come.
+    pub fn add_rule<M: Mutation<G> + Clone + 'static>(&mut self, every: Every, mutation: M) {
         self.rules.push(Rule {
             every,
             mutation: Box::new(mutation),
         });
-        self
     }
 
     /// Returns the maze as it is now.
@@ -249,6 +257,14 @@ mod tests {
                 Event::WallClosed(id(2), id(3)),
             ])
         );
+    }
+
+    #[test]
+    fn a_rule_can_be_added_while_the_clock_moves() {
+        let mut dynamic = DynamicMaze::new(maze(), Seed::new(1));
+        assert_eq!(dynamic.tick(), Ok(Vec::new()));
+        dynamic.add_rule(Every::new(Ticks::new(2)), Pulse(id(0), id(1)));
+        assert_eq!(dynamic.tick(), Ok(vec![Event::WallClosed(id(0), id(1))]));
     }
 
     #[test]

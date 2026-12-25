@@ -34,20 +34,10 @@ const fn side(cell: u32, next: u32, width: u32) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use volun_core::{Algorithm, CellId, Percent, Seed, ShareCode};
+    use crate::testing::{REFERENCE_SEED, REFERENCE_SIZE, TestResult, hex};
+    use volun_core::{Algorithm, CellId, Percent, ShareCode};
 
     const REFERENCE: &str = include_str!("../tests/walls.txt");
-    const REFERENCE_SIZE: (u32, u32) = (9, 6);
-    const REFERENCE_SEED: Seed = Seed::new(42);
-
-    type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-    fn hex(bytes: &[u8]) -> String {
-        bytes
-            .iter()
-            .filter_map(|byte| char::from_digit(u32::from(*byte), 16))
-            .collect()
-    }
 
     #[test]
     fn a_maze_with_no_passages_has_every_wall() -> TestResult {
