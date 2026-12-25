@@ -1,4 +1,4 @@
-use volun_core::Percent;
+use volun_core::{Percent, Seed};
 use wasm_bindgen::prelude::*;
 
 use crate::number;
@@ -18,6 +18,13 @@ pub(crate) fn whole_32(options: &JsValue, name: &str) -> Result<u32, JsError> {
     number::whole(&get(options, name))
         .and_then(|value| u32::try_from(value).ok())
         .ok_or_else(|| wrong(name, "a whole number from 0, of 32 bits at most"))
+}
+
+pub(crate) fn seed(options: &JsValue, name: &str) -> Result<Seed, JsError> {
+    if get(options, name).is_undefined() {
+        return Ok(Seed::new(0));
+    }
+    whole(options, name).map(Seed::new)
 }
 
 pub(crate) fn percent(options: &JsValue, name: &str) -> Result<Percent, JsError> {

@@ -55,7 +55,7 @@ const warned = moving.announce(20); // the cells that change in the next 20 tick
 const changed = moving.tick(); // the cells that have just changed
 ```
 
-The rules are `rotate`, `shift` and `doors`. The package is not on npm yet. `make npm` builds it in `target/npm`, and `make web` opens an example.
+The rules are `rotate`, `shift`, `doors` and `shiftOrigin`, which moves the walls one by one in a maze with no loops. The package is not on npm yet. `make npm` builds it in `target/npm`, and `make web` opens an example.
 
 ## Try it
 

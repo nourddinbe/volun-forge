@@ -2,16 +2,15 @@ use std::collections::BTreeSet;
 
 use volun_core::{CellId, Maze, Rng, Seed, SquareGrid};
 use volun_dynamic::{
-    Announcement, Doors, Event, Every, Guarded, Line, Mutation, Rotation, Shift, Solvable, Ticks,
-    Turn, Way,
+    Announcement, Doors, Event, Every, Guarded, Line, Mutation, Rotation, Shift, ShiftOrigin,
+    Solvable, Ticks, Turn, Way,
 };
 use wasm_bindgen::prelude::*;
 
 use crate::{number, options, walls};
 
-// No rule of these bindings takes a random number, so the seed decides nothing.
-const SEED: Seed = Seed::new(0);
 const MAX_ANNOUNCED_TICKS: u64 = 10_000;
+const MAX_STEPS: u32 = 10_000;
 
 type LineOf = fn(u32) -> Line;
 
@@ -24,6 +23,12 @@ const WAYS: [(&str, Way); 2] = [("forward", Way::Forward), ("backward", Way::Bac
 
 #[wasm_bindgen(typescript_custom_section)]
 const RULE_OPTIONS: &str = r#"
+/** What decides how a maze changes, besides its rules. */
+export interface DynamicOptions {
+  /** A whole number from 0, as the one of `GenerateOptions`. Without it, 0. */
+  seed?: number | bigint;
+}
+
 /** When a rule runs. */
 export interface RuleOptions {
   /** The ticks between two runs, from 1. It runs at the multiples of this number. */
@@ -49,7 +54,21 @@ export interface ShiftOptions extends RuleOptions {
   /** Forward is to the right in a row and down in a column. */
   way: "forward" | "backward";
 }
+
+/** Walls that move one by one around a cell that wanders, the origin. */
+export interface ShiftOriginOptions extends RuleOptions {
+  /** The cell where the origin starts, as its place in the buffer of the walls. */
+  origin: number;
+  /** The walls that move in each run, from 1 to 10000. */
+  steps: number;
+}
 "#;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Family {
+    Perfect,
+    Looped,
+}
 
 /// A maze that changes as ticks go by.
 ///
@@ -59,16 +78,18 @@ export interface ShiftOptions extends RuleOptions {
 #[derive(Debug)]
 pub struct DynamicMaze {
     maze: volun_dynamic::DynamicMaze<SquareGrid>,
+    family: Option<Family>,
 }
 
 impl DynamicMaze {
-    pub(crate) fn new(maze: Maze<SquareGrid>) -> Self {
+    pub(crate) fn new(maze: Maze<SquareGrid>, seed: Seed) -> Self {
         Self {
-            maze: volun_dynamic::DynamicMaze::new(maze, SEED),
+            maze: volun_dynamic::DynamicMaze::new(maze, seed),
+            family: None,
         }
     }
 
-    fn add<M>(&mut self, options: &JsValue, mutation: M) -> Result<(), JsError>
+    fn add<M>(&mut self, options: &JsValue, family: Family, mutation: M) -> Result<(), JsError>
     where
         M: Mutation<SquareGrid> + Clone + 'static,
     {
@@ -76,8 +97,16 @@ impl DynamicMaze {
         if every == 0 {
             return Err(JsError::new("the option \"every\" must be at least 1"));
         }
+        if self.family.is_some_and(|other| other != family) {
+            return Err(JsError::new(
+                "the rule shiftOrigin cannot be mixed with the other rules",
+            ));
+        }
         let mut copy = self.maze.maze().clone();
-        mutation.clone().mutate(&mut copy, &mut Rng::new(SEED))?;
+        mutation
+            .clone()
+            .mutate(&mut copy, &mut Rng::new(Seed::new(0)))?;
+        self.family = Some(family);
         self.maze.add_rule(
             Every::new(Ticks::new(every)),
             Guarded::new(mutation, Solvable),
@@ -108,7 +137,7 @@ impl DynamicMaze {
             options::whole_32(options, "size")?,
             options::choice(options, "turn", &TURNS)?,
         );
-        self.add(options, rotation)
+        self.add(options, Family::Looped, rotation)
     }
 
     /// Adds a rule that moves the passages of a row or a column by one place.
@@ -128,7 +157,7 @@ impl DynamicMaze {
             line(options::whole_32(options, "index")?),
             options::choice(options, "way", &WAYS)?,
         );
-        self.add(options, shift)
+        self.add(options, Family::Looped, shift)
     }
 
     /// Adds a rule that opens the chosen walls that are closed and closes the open ones.
@@ -151,7 +180,36 @@ impl DynamicMaze {
             return Err(JsError::new("the walls must be pairs of cells"));
         }
         let doors = Doors::new(pairs.iter().map(|&[a, b]| (CellId::new(a), CellId::new(b))));
-        self.add(options, doors)
+        self.add(options, Family::Looped, doors)
+    }
+
+    /// Adds a rule that moves walls one by one around a cell that wanders.
+    ///
+    /// That cell is the origin. In each step it goes to a neighbor, where a
+    /// wall opens and another one closes. Every cell can still be reached from
+    /// every other, and there is one way between them.
+    ///
+    /// It needs a maze with no loops, so it does not go with a braid nor with
+    /// the other rules.
+    ///
+    /// # Errors
+    ///
+    /// Throws an `Error` when an option is not allowed, when the origin is not
+    /// in the grid, when the maze has loops and when it has a rule of another
+    /// kind. The rule is not added.
+    #[wasm_bindgen(js_name = shiftOrigin)]
+    pub fn shift_origin(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "ShiftOriginOptions")] options: &JsValue,
+    ) -> Result<(), JsError> {
+        let origin = CellId::new(options::whole_32(options, "origin")?);
+        let steps = options::whole_32(options, "steps")?;
+        if !(1..=MAX_STEPS).contains(&steps) {
+            return Err(JsError::new(&format!(
+                "the option \"steps\" must be from 1 to {MAX_STEPS}"
+            )));
+        }
+        self.add(options, Family::Perfect, ShiftOrigin::new(origin, steps))
     }
 
     /// Moves the clock one tick and runs the rules that are due.
@@ -222,27 +280,31 @@ mod tests {
     use super::*;
     use crate::testing::{REFERENCE_SEED, REFERENCE_SIZE, TestResult, hex};
     use std::fmt::Write;
-    use volun_core::{Algorithm, Percent, ShareCode};
+    use volun_core::{Algorithm, Percent, ShareCode, ShareCodeError};
 
-    const REFERENCE: &str = include_str!("../tests/dynamic.txt");
+    const RULES: &str = include_str!("../tests/dynamic.txt");
+    const ORIGIN: &str = include_str!("../tests/shift_origin.txt");
     const REFERENCE_TICKS: usize = 30;
 
     fn every(ticks: u64) -> Every {
         Every::new(Ticks::new(ticks))
     }
 
-    #[test]
-    fn the_rules_give_the_changes_that_the_package_must_give() -> TestResult {
-        let (width, height) = REFERENCE_SIZE;
-        let braid = Percent::new(50);
-        let start = ShareCode::new(Algorithm::Wilson, width, height, REFERENCE_SEED, braid);
-        let rotation = Rotation::new(2, 1, 3, Turn::Clockwise);
-        let shift = Shift::new(Line::Row(2), Way::Forward);
-        let doors = Doors::new([(CellId::new(50), CellId::new(51))]);
-        let mut maze = volun_dynamic::DynamicMaze::new(start.build()?, SEED)
-            .with_rule(every(2), Guarded::new(rotation, Solvable))
-            .with_rule(every(3), Guarded::new(shift, Solvable))
-            .with_rule(every(5), Guarded::new(doors, Solvable));
+    fn start(
+        braid: u8,
+        seed: u64,
+    ) -> Result<volun_dynamic::DynamicMaze<SquareGrid>, ShareCodeError> {
+        let ((width, height), braid) = (REFERENCE_SIZE, Percent::new(braid));
+        let code = ShareCode::new(Algorithm::Wilson, width, height, REFERENCE_SEED, braid);
+        Ok(volun_dynamic::DynamicMaze::new(
+            code.build()?,
+            Seed::new(seed),
+        ))
+    }
+
+    fn history(
+        mut maze: volun_dynamic::DynamicMaze<SquareGrid>,
+    ) -> Result<String, Box<dyn std::error::Error>> {
         let mut lines = String::new();
         for _ in 0..REFERENCE_TICKS {
             let cells: Vec<_> = changed(maze.tick()?).iter().map(u32::to_string).collect();
@@ -253,7 +315,27 @@ mod tests {
             };
             writeln!(lines, "{cells} {}", hex(&walls::walls(maze.maze())))?;
         }
-        assert_eq!(lines, REFERENCE);
+        Ok(lines)
+    }
+
+    #[test]
+    fn the_rules_give_the_changes_that_the_package_must_give() -> TestResult {
+        let rotation = Rotation::new(2, 1, 3, Turn::Clockwise);
+        let shift = Shift::new(Line::Row(2), Way::Forward);
+        let doors = Doors::new([(CellId::new(50), CellId::new(51))]);
+        let maze = start(50, 0)?
+            .with_rule(every(2), Guarded::new(rotation, Solvable))
+            .with_rule(every(3), Guarded::new(shift, Solvable))
+            .with_rule(every(5), Guarded::new(doors, Solvable));
+        assert_eq!(history(maze)?, RULES);
+        Ok(())
+    }
+
+    #[test]
+    fn the_origin_gives_the_changes_that_the_package_must_give() -> TestResult {
+        let shift = ShiftOrigin::new(CellId::new(31), 4);
+        let maze = start(0, 7)?.with_rule(every(1), Guarded::new(shift, Solvable));
+        assert_eq!(history(maze)?, ORIGIN);
         Ok(())
     }
 

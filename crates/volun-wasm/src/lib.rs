@@ -119,10 +119,18 @@ impl Maze {
 
     /// Returns a maze that starts as this one and changes over time.
     ///
-    /// This maze does not change with it.
-    #[must_use]
-    pub fn dynamic(&self) -> DynamicMaze {
-        DynamicMaze::new(self.maze.clone())
+    /// This maze does not change with it. The seed decides the random choices of
+    /// the rules, and it is 0 when it is not given.
+    ///
+    /// # Errors
+    ///
+    /// Throws an `Error` when the seed is not a whole number of 64 bits.
+    pub fn dynamic(
+        &self,
+        #[wasm_bindgen(unchecked_optional_param_type = "DynamicOptions")] options: &JsValue,
+    ) -> Result<DynamicMaze, JsError> {
+        let seed = options::seed(options, "seed")?;
+        Ok(DynamicMaze::new(self.maze.clone(), seed))
     }
 }
 

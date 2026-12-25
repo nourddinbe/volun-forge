@@ -20,8 +20,19 @@ const looped = () =>
 const ROTATION = { every: 2, x: 2, y: 1, size: 3, turn: "clockwise" };
 const SHIFT = { every: 3, line: "row", index: 2, way: "forward" };
 const DOOR = Uint32Array.of(50, 51);
+const ORIGIN = { every: 1, origin: 31, steps: 4 };
 
-function solvable(maze, walls) {
+async function changesAsNative(maze, file) {
+  const lines = (await read(file)).toString().trim().split("\n");
+  assert.ok(lines.length > 0);
+  for (const [tick, line] of lines.entries()) {
+    const changed = Array.from(maze.tick()).join(",") || "-";
+    assert.equal(`${changed} ${hex(maze.walls())}`, line, `tick ${tick + 1}`);
+  }
+  assert.equal(maze.now, lines.length);
+}
+
+function reached(maze, walls) {
   const steps = [[1, -maze.width], [2, 1], [4, maze.width], [8, -1]];
   const seen = new Set([maze.entry]);
   for (const cell of seen) {
@@ -29,7 +40,7 @@ function solvable(maze, walls) {
       if (!(walls[cell] & wall)) seen.add(cell + step);
     }
   }
-  return seen.has(maze.exit);
+  return seen;
 }
 
 before(async () => {
@@ -133,13 +144,57 @@ test("a dynamic maze changes as the native library does", async () => {
   maze.rotate(ROTATION);
   maze.shift(SHIFT);
   maze.doors(DOOR, { every: 5 });
-  const lines = (await read("dynamic.txt")).toString().trim().split("\n");
-  assert.ok(lines.length > 0);
-  for (const [tick, line] of lines.entries()) {
-    const changed = Array.from(maze.tick()).join(",") || "-";
-    assert.equal(`${changed} ${hex(maze.walls())}`, line, `tick ${tick + 1}`);
+  await changesAsNative(maze, "dynamic.txt");
+});
+
+test("the origin moves the walls as the native library does", async () => {
+  const maze = make("wilson", SEED).dynamic({ seed: 7 });
+  maze.shiftOrigin(ORIGIN);
+  await changesAsNative(maze, "shift_origin.txt");
+});
+
+test("the origin leaves every cell in reach and makes no loop", () => {
+  const start = make("wilson", SEED);
+  const maze = start.dynamic({ seed: 1 });
+  maze.shiftOrigin({ ...ORIGIN, steps: 50 });
+  const cells = SIZE.width * SIZE.height;
+  for (let tick = 0; tick < 100; tick += 1) {
+    assert.ok(maze.tick().length > 0);
+    const walls = maze.walls();
+    const open = Array.from(walls, (wall) => 4 - wall.toString(2).replaceAll("0", "").length);
+    assert.equal(reached(start, walls).size, cells);
+    assert.equal(open.reduce((sum, ways) => sum + ways), 2 * (cells - 1));
   }
-  assert.equal(maze.now, lines.length);
+});
+
+test("the seed of a dynamic maze decides its changes, and is 0 without one", () => {
+  const changed = (options) => {
+    const maze = make("wilson", SEED).dynamic(options);
+    maze.shiftOrigin({ ...ORIGIN, steps: 50 });
+    maze.tick();
+    return hex(maze.walls());
+  };
+  assert.equal(changed(undefined), changed({ seed: 0 }));
+  assert.equal(changed({}), changed({ seed: 0n }));
+  assert.notEqual(changed({ seed: 1 }), changed({ seed: 2 }));
+  for (const seed of [-1, 1.5, "1", null]) {
+    assert.throws(() => changed({ seed }), { name: "Error", message: /seed/ }, String(seed));
+  }
+});
+
+test("the origin is not mixed with the rules that can make loops", () => {
+  const origin = make("wilson", SEED).dynamic();
+  origin.shiftOrigin(ORIGIN);
+  origin.shiftOrigin({ ...ORIGIN, origin: 0 });
+  assert.throws(() => origin.shift(SHIFT), { name: "Error", message: /shiftOrigin/ });
+  const others = make("wilson", SEED).dynamic();
+  assert.throws(() => others.shiftOrigin({ ...ORIGIN, steps: -1 }), { name: "Error" });
+  others.shift(SHIFT);
+  assert.throws(() => others.shiftOrigin(ORIGIN), { name: "Error", message: /shiftOrigin/ });
+  for (let tick = 0; tick < 50; tick += 1) {
+    origin.tick();
+    others.tick();
+  }
 });
 
 test("a tick gives the cells whose walls changed, in order", () => {
@@ -181,7 +236,7 @@ test("the exit can always be reached", () => {
     maze.doors(Uint32Array.of(0, 1, 0, 9), { every: 1 });
     for (let tick = 0; tick < 50; tick += 1) {
       maze.tick();
-      assert.ok(solvable(start, maze.walls()), `seed ${seed}, tick ${tick}`);
+      assert.ok(reached(start, maze.walls()).has(start.exit), `seed ${seed}, tick ${tick}`);
     }
   }
 });
@@ -212,6 +267,10 @@ test("a rule that is not allowed is an error and is not added", () => {
     [() => maze.doors(Uint32Array.of(0, 1, 2), { every: 1 }), /pairs/],
     [() => maze.doors(Uint32Array.of(0, 2), { every: 1 }), /cells/],
     [() => maze.doors(Uint32Array.of(0, 4_000_000_000), { every: 1 }), /cells/],
+    [() => maze.shiftOrigin(ORIGIN), /perfect/],
+    [() => maze.shiftOrigin({ ...ORIGIN, steps: 0 }), /steps/],
+    [() => maze.shiftOrigin({ ...ORIGIN, steps: 10_001 }), /steps/],
+    [() => maze.shiftOrigin({ ...ORIGIN, origin: 54 }), /grid/],
     [() => maze.announce(-1), /ticks/],
     [() => maze.announce(2 ** 52), /ticks/],
   ];
