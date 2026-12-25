@@ -2,7 +2,7 @@
 
 A fast, modular maze library in Rust. Generate, solve and change mazes over time.
 
-![CI](https://github.com/nbenhadi/volun-forge/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/nourddinbe/volun-forge/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)
 
 ## Example
@@ -36,7 +36,7 @@ The formats are `ascii`, `svg`, `png` and `json`. The `png` format needs `--outp
 ## Try it
 
 ```bash
-git clone https://github.com/nbenhadi/volun-forge
+git clone https://github.com/nourddinbe/volun-forge
 cd volun-forge
 make demo   # draws a maze as SVG and PNG in target/demo
 make doc    # opens the documentation of the API
