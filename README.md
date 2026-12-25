@@ -34,6 +34,18 @@ cargo run -p volun-cli -- gen --format json | cargo run -p volun-cli -- solve --
 
 The formats are `ascii`, `svg`, `png` and `json`. The `png` format needs `--output`. The grids are `square`, `toroidal`, `hexagonal`, `triangular` and `polar`. The `ascii` format is for the square grid, and a toroidal grid is only written as `json`. Run `volun --help` to see every option.
 
+## JavaScript
+
+```js
+import init, { Maze } from "@volun/forge";
+
+await init();
+const maze = Maze.square(40, 30).generate("wilson", { seed: 42 });
+const walls = maze.walls(); // one byte for each cell
+```
+
+A bit that is set is a wall: 1 is up, 2 is right, 4 is down and 8 is left. The package is not on npm yet. `make npm` builds it in `target/npm`, and `make web` opens an example.
+
 ## Try it
 
 ```bash

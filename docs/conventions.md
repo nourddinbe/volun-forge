@@ -135,4 +135,5 @@ The same rule: the why, in one line, with no link to an issue.
 - `missing_docs`, `missing_errors_doc`, `missing_panics_doc` and `doc_markdown`.
 - `cargo doc` with `-D warnings`, so a broken link fails.
 - `cargo test`, which includes every doctest and every example.
+- The npm package: its tests in Node, the same mazes as the native library, and the size of the `.wasm`.
 - The size of a function, its parameters and its complexity, from `clippy.toml`.

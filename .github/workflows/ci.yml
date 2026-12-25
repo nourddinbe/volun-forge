@@ -186,6 +186,57 @@ jobs:
       - name: Test on WebAssembly
         run: cargo test --locked -p volun-core --all-features --lib --test determinism --target wasm32-wasip1
 
+  npm:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      BINARYEN_VERSION: version_134.a
+      BINARYEN_SHA256: 1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the Rust toolchain and the target
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+
+      - name: Cache the build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # The tool refuses a file that another version of the library made.
+      - id: bindgen
+        name: Read the version of wasm-bindgen
+        run: |
+          VERSION=$(cargo metadata --locked --format-version 1 | jq -r '.packages[] | select(.name == "wasm-bindgen") | .version')
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install wasm-bindgen
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: wasm-bindgen@${{ steps.bindgen.outputs.version }}
+
+      - name: Install wasm-opt
+        run: |
+          scripts/install_release.sh \
+            "https://github.com/WebAssembly/binaryen/releases/download/$BINARYEN_VERSION/binaryen-$BINARYEN_VERSION-x86_64-linux.tar.gz" \
+            "$BINARYEN_SHA256" binaryen 1
+          echo "$RUNNER_TEMP/binaryen/bin" >> "$GITHUB_PATH"
+
+      - name: Build and test the package
+        run: make test-npm
+
+      - name: Write the size
+        if: always() && hashFiles('target/npm-size.md') != ''
+        run: cat target/npm-size.md >> "$GITHUB_STEP_SUMMARY"
+
   workflows:
     needs: gate
     if: needs.gate.outputs.run == 'true'
@@ -268,7 +319,7 @@ jobs:
 
   # The merge queue only requires the check called ci, so this job waits for all the others.
   ci:
-    needs: [gate, linux, platforms, wasm, workflows, deny, coverage]
+    needs: [gate, linux, platforms, wasm, npm, workflows, deny, coverage]
     # The queue does not take a skipped ci as passed, so a docs-only change needs it to run alone.
     if: always() && (needs.gate.outputs.run == 'true' || needs.gate.outputs.docs == 'true')
     runs-on: ubuntu-latest

@@ -1,5 +1,7 @@
 .DEFAULT_GOAL := help
-.PHONY: help check fmt lint test test-scripts bench bench-report demo doc clean
+.PHONY: help check fmt lint test test-scripts bench bench-report demo npm test-npm web doc clean
+
+WASM_LIMIT := 45000
 
 help: ## list the commands
 	@awk -F":.*## " '/^[a-z-]+:.*## /{printf "%-14s%s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -34,6 +36,20 @@ bench-report: bench ## write the results of the benchmarks to docs/generated
 
 demo: ## draw a maze as SVG and PNG in target/demo
 	cargo run --locked -p volun-core --example draw --features svg,png -- target/demo
+
+npm: ## build the npm package in target/npm, it needs wasm-bindgen and wasm-opt
+	scripts/build_npm.sh
+	scripts/wasm_size.sh target/npm/volun_forge_bg.wasm $(WASM_LIMIT) > target/npm-size.md
+	@cat target/npm-size.md
+
+test-npm: npm ## test the npm package with Node
+	node --test crates/volun-wasm/tests/package.test.js
+
+web: npm ## serve the web example on http://localhost:8000
+	rm -rf target/web
+	cp -r crates/volun-wasm/web target/web
+	cp -r target/npm target/web/forge
+	python3 -m http.server --bind 127.0.0.1 --directory target/web 8000
 
 doc: ## build the documentation
 	RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps --all-features --open
