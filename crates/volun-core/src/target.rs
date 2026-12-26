@@ -6,9 +6,9 @@ use crate::{Grid, Maze, Metrics};
 ///
 /// The builder asks the maze to meet it.
 ///
-/// A target can ask for a range of steps in the shortest path and a range of
-/// difficulty. A maze meets the target when it is inside every range that is
-/// set. A target with no range is met by any maze.
+/// A target can ask for a range of steps in the shortest path, a range of
+/// difficulty and a least number of routes. A maze meets the target when it has
+/// everything that is set. A target with nothing set is met by any maze.
 ///
 /// The builder makes mazes with other seeds, one after the other, until one
 /// meets the target or the attempts run out. The same seed and the same target
@@ -25,6 +25,7 @@ use crate::{Grid, Maze, Metrics};
 pub struct Target {
     solution_length: Option<RangeInclusive<usize>>,
     difficulty: Option<RangeInclusive<u8>>,
+    routes: usize,
     attempts: u32,
 }
 
@@ -38,6 +39,7 @@ impl Target {
         Self {
             solution_length: None,
             difficulty: None,
+            routes: 0,
             attempts: Self::DEFAULT_ATTEMPTS,
         }
     }
@@ -60,6 +62,30 @@ impl Target {
         }
     }
 
+    /// Asks for a least number of routes from the entry to the exit.
+    ///
+    /// They are the ones of [`Maze::routes`], which do not meet on the way. A
+    /// maze with no loops has one, so more than that needs a braid. An entry in
+    /// a corner of a square grid has two at most.
+    ///
+    /// ```
+    /// use volun_core::generators::DepthFirst;
+    /// use volun_core::{Maze, Percent, SquareGrid, Target};
+    ///
+    /// let maze = Maze::builder(SquareGrid::new(12, 12)?)
+    ///     .generator(DepthFirst)
+    ///     .seed(1)
+    ///     .braid(Percent::ALL)
+    ///     .target(Target::new().with_routes(2))
+    ///     .build()?;
+    /// assert_eq!(maze.routes(maze.entry(), maze.exit()).len(), 2);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn with_routes(self, routes: usize) -> Self {
+        Self { routes, ..self }
+    }
+
     /// Sets the most mazes the builder makes. At least one is always made.
     #[must_use]
     pub const fn with_attempts(self, attempts: u32) -> Self {
@@ -78,6 +104,12 @@ impl Target {
         self.difficulty.as_ref()
     }
 
+    /// Returns the least number of routes that is asked for, or zero.
+    #[must_use]
+    pub const fn routes(&self) -> usize {
+        self.routes
+    }
+
     /// Returns the most mazes the builder makes.
     #[must_use]
     pub const fn attempts(&self) -> u32 {
@@ -86,7 +118,12 @@ impl Target {
 
     pub(crate) fn is_met_by<G: Grid>(&self, maze: &Maze<G>) -> bool {
         let unrestricted = self.solution_length.is_none() && self.difficulty.is_none();
-        unrestricted || self.is_met_by_metrics(&maze.metrics())
+        (unrestricted || self.is_met_by_metrics(&maze.metrics()))
+            && (self.routes == 0 || self.is_met_by_routes(maze))
+    }
+
+    fn is_met_by_routes<G: Grid>(&self, maze: &Maze<G>) -> bool {
+        maze.routes(maze.entry(), maze.exit()).len() >= self.routes
     }
 
     fn is_met_by_metrics(&self, metrics: &Metrics) -> bool {
@@ -109,6 +146,7 @@ impl Default for Target {
 mod tests {
     use super::*;
     use crate::generators::DepthFirst;
+    use crate::testing::{id, open_maze};
     use crate::{Maze, Seed, SquareGrid};
 
     fn metrics() -> Result<Metrics, Box<dyn std::error::Error>> {
@@ -147,6 +185,19 @@ mod tests {
                 .with_solution_length(0..=6)
                 .is_met_by_metrics(&metrics)
         );
+        Ok(())
+    }
+
+    #[test]
+    fn the_maze_must_have_the_routes() -> Result<(), Box<dyn std::error::Error>> {
+        let mut maze = open_maze(2, 2, &[(0, 1), (1, 3), (0, 2)])?;
+        let target = |routes| Target::new().with_routes(routes);
+        assert_eq!(target(2).routes(), 2);
+        assert!(target(1).is_met_by(&maze));
+        assert!(!target(2).is_met_by(&maze));
+        maze.open(id(2), id(3))?;
+        assert!(target(2).is_met_by(&maze));
+        assert!(!target(2).with_solution_length(9..=9).is_met_by(&maze));
         Ok(())
     }
 
