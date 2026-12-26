@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help check fmt lint test test-scripts bench bench-report demo npm test-npm web doc clean
+.PHONY: help check fmt lint test test-scripts bench bench-report demo npm test-npm web doc reference clean
 
 WASM_LIMIT := 60000
 
@@ -53,6 +53,13 @@ web: npm ## serve the web example on http://localhost:8000
 
 doc: ## build the documentation
 	RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps --all-features --open
+
+reference: ## build the documentation of the libraries for the web in target/reference
+	rm -rf target/reference
+	RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --exclude volun-cli --no-deps --all-features --target-dir target/reference-build
+	cp -r target/reference-build/doc target/reference
+	rm -f target/reference/.lock
+	echo '<!doctype html><title>Volun Forge</title><meta http-equiv="refresh" content="0; url=volun/">' > target/reference/index.html
 
 clean: ## remove the build output
 	cargo clean
