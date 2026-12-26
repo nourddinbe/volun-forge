@@ -35,6 +35,7 @@ mod builder;
 mod cell;
 mod cell_set;
 pub mod export;
+mod fill;
 mod generator;
 pub mod generators;
 mod grid;
