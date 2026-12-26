@@ -12,6 +12,9 @@
 //! const walls = maze.walls();
 //! ```
 //!
+//! [`MazeBuilder::from_walls`] makes a maze that is drawn by hand, and
+//! [`Maze::open`] and [`Maze::close`] move its walls.
+//!
 //! [`Maze::dynamic`] gives a maze that changes over time. It counts ticks, and
 //! the page decides how long a tick lasts.
 //!
@@ -32,7 +35,7 @@ mod walls;
 
 pub use dynamic::DynamicMaze;
 
-use volun_core::{Algorithm, Seed, ShareCode, SquareGrid};
+use volun_core::{Algorithm, CellId, Seed, ShareCode, SquareGrid};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -44,6 +47,14 @@ export interface GenerateOptions {
   /** The percent of dead ends that become loops, from 0 to 100. Without it, 0. */
   braid?: number;
 }
+
+/** Where a path begins and ends, as places in the buffer of the walls. */
+export interface WallsOptions {
+  /** Without it, the first cell. */
+  entry?: number;
+  /** Without it, the last cell. */
+  exit?: number;
+}
 ";
 
 /// A maze that is made, ready to be drawn.
@@ -53,7 +64,7 @@ pub struct Maze {
     maze: volun_core::Maze<SquareGrid>,
 }
 
-/// A grid that waits for an algorithm. It can make many mazes.
+/// A grid that waits for an algorithm or for its walls. It can make many mazes.
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct MazeBuilder {
@@ -116,6 +127,38 @@ impl Maze {
     #[must_use]
     pub fn walls(&self) -> Vec<u8> {
         walls::walls(&self.maze)
+    }
+
+    /// Opens the wall between two cells that touch.
+    ///
+    /// The cells are places in the buffer of the walls. A buffer that was asked
+    /// for before does not change, so ask for a new one.
+    ///
+    /// # Errors
+    ///
+    /// Throws an `Error` when the cells do not touch. The maze does not change.
+    pub fn open(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "number")] a: &JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] b: &JsValue,
+    ) -> Result<(), JsError> {
+        Ok(self.maze.open(cell(a)?, cell(b)?)?)
+    }
+
+    /// Closes the wall between two cells that touch.
+    ///
+    /// It can cut the way to the exit. A cell that has no way to the target has
+    /// its own place in `flowField`.
+    ///
+    /// # Errors
+    ///
+    /// Throws an `Error` when the cells do not touch. The maze does not change.
+    pub fn close(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "number")] a: &JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] b: &JsValue,
+    ) -> Result<(), JsError> {
+        Ok(self.maze.close(cell(a)?, cell(b)?)?)
     }
 
     /// Returns how hard the maze is, from 0 to 100.
@@ -185,11 +228,40 @@ impl MazeBuilder {
             maze: code.build()?,
         })
     }
+
+    /// Makes a maze from its walls, in the layout that `Maze.walls` gives.
+    ///
+    /// A wall between two cells must be in the bytes of both, and the border
+    /// must be closed. The maze does not need a way to the exit.
+    ///
+    /// # Errors
+    ///
+    /// Throws an `Error` when there is not one byte for each cell, when the walls
+    /// do not fit, and when the entry or the exit is not in the grid.
+    #[wasm_bindgen(js_name = fromWalls)]
+    pub fn from_walls(
+        &self,
+        walls: &[u8],
+        #[wasm_bindgen(unchecked_optional_param_type = "WallsOptions")] options: &JsValue,
+    ) -> Result<Maze, JsError> {
+        let mut maze = walls::maze(self.grid, walls)?;
+        if let Some(entry) = options::cell(options, "entry")? {
+            maze.set_entry(entry)?;
+        }
+        if let Some(exit) = options::cell(options, "exit")? {
+            maze.set_exit(exit)?;
+        }
+        Ok(Maze { maze })
+    }
+}
+
+fn cell(value: &JsValue) -> Result<CellId, JsError> {
+    number::cell(value)
+        .ok_or_else(|| JsError::new("a cell must be its place in the buffer of the walls"))
 }
 
 fn side(value: &JsValue) -> Result<u32, JsError> {
-    number::whole(value)
-        .and_then(|side| u32::try_from(side).ok())
+    number::whole_32(value)
         .ok_or_else(|| JsError::new("a side of the grid must be a whole number of 32 bits"))
 }
 

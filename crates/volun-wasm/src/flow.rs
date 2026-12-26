@@ -5,9 +5,7 @@ use wasm_bindgen::prelude::*;
 use crate::number;
 
 pub(crate) fn flow_field(maze: &Maze<SquareGrid>, target: &JsValue) -> Result<Vec<u32>, JsError> {
-    let target = number::whole(target)
-        .and_then(|target| u32::try_from(target).ok())
-        .map(CellId::new)
+    let target = number::cell(target)
         .filter(|target| maze.grid().contains(*target))
         .ok_or_else(|| JsError::new("the target must be a cell of the grid"))?;
     Ok(next_cells(maze, target))
