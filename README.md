@@ -69,7 +69,7 @@ const changed = moving.tick(); // the cells that have just changed
 
 ## Documentation
 
-- `make doc` opens the reference, with every generator, solver and grid.
+- [Reference](https://nourddinbe.github.io/volun-forge/) has every generator, solver and grid. `make doc` builds it.
 - `make web` opens an example in the browser.
 - [Benchmarks](docs/benchmarks.md) has the speed of each algorithm.
 
