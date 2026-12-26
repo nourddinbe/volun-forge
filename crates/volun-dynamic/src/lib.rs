@@ -9,6 +9,8 @@
 //! seed and the same rules give the same changes at the same tick, so
 //! [`DynamicMaze::announce`] can tell what will change in the next ticks.
 //!
+//! A [`Puzzle`] checks that a person who moves the walls is never locked in.
+//!
 //! ```
 //! use volun_core::generators::DepthFirst;
 //! use volun_core::{Maze, Seed, SquareGrid};
@@ -29,9 +31,12 @@ mod event;
 mod every;
 mod guarantee;
 mod guarded;
+mod lever;
 mod mutation;
 mod permutation;
 mod protected;
+mod puzzle;
+mod puzzle_board;
 mod rotation;
 mod set_wall;
 mod shift;
@@ -50,8 +55,10 @@ pub use event::Event;
 pub use every::Every;
 pub use guarantee::Guarantee;
 pub use guarded::Guarded;
+pub use lever::Lever;
 pub use mutation::Mutation;
 pub use protected::Protected;
+pub use puzzle::{Pull, Puzzle, PuzzleError, Trap};
 pub use rotation::{Rotation, Turn};
 pub use set_wall::SetWall;
 pub use shift::{Line, Shift, Way};
