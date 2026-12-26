@@ -1,4 +1,4 @@
-use volun_core::{Percent, Seed};
+use volun_core::{CellId, Percent, Seed};
 use wasm_bindgen::prelude::*;
 
 use crate::number;
@@ -15,8 +15,7 @@ pub(crate) fn whole(options: &JsValue, name: &str) -> Result<u64, JsError> {
 }
 
 pub(crate) fn whole_32(options: &JsValue, name: &str) -> Result<u32, JsError> {
-    number::whole(&get(options, name))
-        .and_then(|value| u32::try_from(value).ok())
+    number::whole_32(&get(options, name))
         .ok_or_else(|| wrong(name, "a whole number from 0, of 32 bits at most"))
 }
 
@@ -37,6 +36,16 @@ pub(crate) fn percent(options: &JsValue, name: &str) -> Result<Percent, JsError>
         .filter(|value| *value <= Percent::ALL.value())
         .map(Percent::new)
         .ok_or_else(|| wrong(name, "a whole number from 0 to 100"))
+}
+
+pub(crate) fn cell(options: &JsValue, name: &str) -> Result<Option<CellId>, JsError> {
+    let value = get(options, name);
+    if value.is_undefined() {
+        return Ok(None);
+    }
+    number::cell(&value)
+        .map(Some)
+        .ok_or_else(|| wrong(name, "the place of a cell in the buffer of the walls"))
 }
 
 pub(crate) fn choice<T: Copy>(

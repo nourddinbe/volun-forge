@@ -334,3 +334,58 @@ test("the difficulty goes from 0 to 100 and is the one of the library", () => {
   assert.equal(maze.difficulty, 53);
   assert.equal(Maze.square(1, 1).generate("wilson", { seed: 0 }).difficulty, 0);
 });
+
+const ROOMS = Uint8Array.of(13, 5, 3, 13, 5, 6);
+const byHand = (options) => Maze.square(3, 2).fromWalls(ROOMS, options);
+
+test("the walls of a maze make the same maze again", () => {
+  for (const maze of [make("wilson", SEED), looped()]) {
+    const again = Maze.square(SIZE.width, SIZE.height).fromWalls(maze.walls());
+    assert.deepEqual(again.walls(), maze.walls());
+    assert.deepEqual([again.entry, again.exit], [maze.entry, maze.exit]);
+    assert.equal(again.difficulty, maze.difficulty);
+  }
+});
+
+test("a maze by hand has the entry and the exit that it is given", () => {
+  const ends = (maze) => [maze.entry, maze.exit];
+  assert.deepEqual(ends(byHand()), [0, 5]);
+  assert.deepEqual(ends(byHand({ entry: 3 })), [3, 5]);
+  assert.deepEqual(ends(byHand({ entry: 3, exit: 0 })), [3, 0]);
+});
+
+test("walls that do not fit the grid are an error", () => {
+  const refused = [
+    [() => Maze.square(3, 3).fromWalls(ROOMS), /one byte for each cell/],
+    [() => Maze.square(3, 2).fromWalls(Uint8Array.of(9, 5, 3, 13, 5, 6)), /cell 3/],
+    [() => Maze.square(3, 2).fromWalls(Uint8Array.of(13, 5, 1, 13, 5, 6)), /cell 2/],
+    [() => Maze.square(3, 2).fromWalls(Uint8Array.of(13, 5, 3, 13, 5, 22)), /cell 5/],
+    [() => byHand({ entry: 6 }), /grid/],
+    [() => byHand({ exit: -1 }), /exit/],
+  ];
+  for (const [maze, message] of refused) {
+    assert.throws(maze, { name: "Error", message }, String(maze));
+  }
+});
+
+test("the way and the walls follow a wall that opens or closes", () => {
+  const maze = byHand();
+  assert.equal(maze.flowField(3)[0], 1);
+  maze.open(3, 0);
+  assert.deepEqual(maze.walls(), Uint8Array.of(9, 5, 3, 12, 5, 6));
+  assert.equal(maze.flowField(3)[0], 3);
+  maze.close(0, 3);
+  assert.deepEqual(maze.walls(), ROOMS);
+  maze.close(4, 5);
+  assert.equal(maze.flowField(3)[0], 0);
+});
+
+test("a wall between cells that do not touch is an error and nothing changes", () => {
+  const maze = byHand();
+  for (const [a, b] of [[0, 2], [2, 3], [0, 6], [0, -1], [0, 1.5], ["0", 1], [0, undefined]]) {
+    const expected = { name: "Error", message: /cell/ };
+    assert.throws(() => maze.open(a, b), expected, `open ${a} ${b}`);
+    assert.throws(() => maze.close(a, b), expected, `close ${a} ${b}`);
+  }
+  assert.deepEqual(maze.walls(), ROOMS);
+});

@@ -20,4 +20,5 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 volun-core.workspace = true
 volun-dynamic.workspace = true
+thiserror = "2.0.21"
 wasm-bindgen = "0.2.130"

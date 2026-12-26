@@ -944,6 +944,7 @@ dependencies = [
 name = "volun-wasm"
 version = "0.0.0"
 dependencies = [
+ "thiserror",
  "volun-core",
  "volun-dynamic",
  "wasm-bindgen",
