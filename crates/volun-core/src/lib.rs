@@ -45,6 +45,7 @@ mod maze;
 mod metrics;
 mod percent;
 mod rng;
+mod routes;
 mod share_code;
 mod solver;
 pub mod solvers;
