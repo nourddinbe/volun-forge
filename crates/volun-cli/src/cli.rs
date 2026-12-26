@@ -101,7 +101,7 @@ pub(crate) struct OutputArgs {
     #[arg(
         long,
         value_enum,
-        help = "How to write the maze [default: square: ascii, toroidal: json, others: svg]"
+        help = "How to write the maze [default: square: ascii, others: svg]"
     )]
     pub(crate) format: Option<Format>,
     #[arg(long, help = "Write to this file. Without it, to the standard output")]

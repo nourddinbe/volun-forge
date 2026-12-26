@@ -1,5 +1,5 @@
 use crate::export::drawing::{Bounds, Color, ENTRY, EXIT, MARK_RADIUS, PATH, STROKE, WALL};
-use crate::{CellId, Maze, Segment, Shape, Solution};
+use crate::{CellId, Maze, Point, Segment, Shape, Solution};
 
 impl<G: Shape> Maze<G> {
     /// Draws the maze as SVG, with its border and its walls.
@@ -35,9 +35,8 @@ impl<G: Shape> Maze<G> {
 
     fn write_svg(&self, solution: Option<&Solution>) -> String {
         let border: Vec<Segment> = self.grid().border().collect();
-        let walls: String = border
-            .iter()
-            .copied()
+        let walls: String = self
+            .closed_border()
             .chain(self.walls())
             .map(command)
             .collect();
@@ -54,24 +53,12 @@ impl<G: Shape> Maze<G> {
     fn marks(&self, solution: &Solution) -> String {
         let path = solution
             .path()
-            .map(|cells| self.polyline(cells))
+            .map(|cells| self.path_lines(cells))
             .unwrap_or_default();
+        let path: String = path.iter().map(|line| polyline(line)).collect();
         let entry = self.circle(self.entry(), &ENTRY);
         let exit = self.circle(self.exit(), &EXIT);
         format!("{path}{entry}{exit}")
-    }
-
-    fn polyline(&self, cells: &[CellId]) -> String {
-        let points: Vec<String> = cells
-            .iter()
-            .filter_map(|cell| self.grid().center(*cell))
-            .map(|point| format!("{},{}", point.x(), point.y()))
-            .collect();
-        format!(
-            r#"<polyline points="{}" {} stroke-linejoin="round"/>"#,
-            points.join(" "),
-            line(&PATH),
-        )
     }
 
     fn circle(&self, cell: CellId, color: &Color) -> String {
@@ -84,6 +71,18 @@ impl<G: Shape> Maze<G> {
             )
         })
     }
+}
+
+fn polyline(points: &[Point]) -> String {
+    let points: Vec<String> = points
+        .iter()
+        .map(|point| format!("{},{}", point.x(), point.y()))
+        .collect();
+    format!(
+        r#"<polyline points="{}" {} stroke-linejoin="round"/>"#,
+        points.join(" "),
+        line(&PATH),
+    )
 }
 
 fn line(color: &Color) -> String {
@@ -111,9 +110,9 @@ fn view_box(border: &[Segment]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use crate::Maze;
     use crate::solvers::BreadthFirst;
     use crate::testing::{Ell, id, reference_maze};
+    use crate::{Maze, ToroidalGrid};
 
     const HEAD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox=""#;
     const LINE: &str = r#"fill="none" stroke="black" stroke-width="0.1" stroke-linecap="round""#;
@@ -158,6 +157,30 @@ mod tests {
             Maze::new(Ell).to_svg(),
             format!("{HEAD}-0.1 -0.1 2.2 2.2\"><path d=\"{walls}\" {LINE}/></svg>\n")
         );
+    }
+
+    #[test]
+    fn a_passage_that_wraps_is_a_gap_in_both_edges() -> Result<(), Box<dyn std::error::Error>> {
+        let mut maze = Maze::new(ToroidalGrid::new(3, 1)?);
+        maze.open(id(0), id(2))?;
+        let walls = "M0 0L1 0M1 0L2 0M2 0L3 0M0 1L1 1M1 1L2 1M2 1L3 1M1 0L1 1M2 0L2 1";
+        assert_eq!(
+            maze.to_svg(),
+            format!("{HEAD}-0.1 -0.1 3.2 1.2\"><path d=\"{walls}\" {LINE}/></svg>\n")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_path_that_wraps_leaves_by_one_edge_and_comes_back_by_the_other()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut maze = Maze::new(ToroidalGrid::new(3, 1)?);
+        maze.open(id(0), id(2))?;
+        let svg = maze.to_svg_with(&maze.solve(&BreadthFirst, maze.entry(), maze.exit()));
+        assert!(svg.contains(r#"<polyline points="0.5,0.5 0,0.5""#));
+        assert!(svg.contains(r#"<polyline points="3,0.5 2.5,0.5""#));
+        assert_eq!(svg.matches("<polyline").count(), 2);
+        Ok(())
     }
 
     #[test]

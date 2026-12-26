@@ -94,12 +94,27 @@ pub(crate) fn outline<const N: usize>(corners: [(f64, f64); N]) -> impl Iterator
 /// - A cell is about one unit wide, so the drawing can be scaled by one number.
 /// - The wall between two cells that touch is the same from either side.
 /// - The border is the outline of the grid, and it has no gap.
+/// - Two cells that touch have a wall or a seam, and never both.
 pub trait Shape: Grid {
     /// Returns the segment that separates two cells, or `None` if they do not touch.
+    ///
+    /// It is also `None` when they only touch through a [`seam`](Self::seam).
     fn wall(&self, first: CellId, second: CellId) -> Option<Segment>;
 
     /// Returns the segments of the outline of the grid.
     fn border(&self) -> impl Iterator<Item = Segment>;
+
+    /// Returns the two places on the border where two cells touch, if they do so there.
+    ///
+    /// It is for a grid that wraps, where a cell on one side touches one on the
+    /// other. The first segment is beside `first` and the second beside `second`.
+    /// Both are segments of the [`border`](Self::border), equal to the ones it
+    /// gives, and they are not drawn when the passage is open.
+    ///
+    /// A grid that does not wrap has none, which is the default.
+    fn seam(&self, _first: CellId, _second: CellId) -> Option<[Segment; 2]> {
+        None
+    }
 
     /// Returns the middle of `cell`, or `None` if it is not in the grid.
     fn center(&self, cell: CellId) -> Option<Point>;

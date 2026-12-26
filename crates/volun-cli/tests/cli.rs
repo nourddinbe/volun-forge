@@ -419,13 +419,6 @@ const GRID_CODES: [(&str, &[&str], &str); 5] = [
     ("polar", &["--rings", "5"], "VF1-wilson-polar-5-42"),
 ];
 
-fn drawn_codes() -> impl Iterator<Item = (&'static str, &'static str)> {
-    GRID_CODES
-        .into_iter()
-        .filter(|(grid, _, _)| *grid != "toroidal")
-        .map(|(grid, _, code)| (grid, code))
-}
-
 fn stdout_of(args: &[&str], stdin: &str) -> Result<String, Box<dyn std::error::Error>> {
     let output = volun(args, stdin)?;
     assert!(
@@ -478,8 +471,8 @@ fn gen_gives_the_json_and_the_svg_of_the_library_on_a_polar_grid()
 }
 
 #[test]
-fn gen_writes_png_on_every_grid_that_can_be_drawn() -> Result<(), Box<dyn std::error::Error>> {
-    for (grid, code) in drawn_codes() {
+fn gen_writes_png_on_every_grid() -> Result<(), Box<dyn std::error::Error>> {
+    for (grid, _, code) in GRID_CODES {
         let file = scratch(&format!("{grid}.png"));
         let path = file.to_string_lossy().into_owned();
         stdout_of(
@@ -498,7 +491,6 @@ fn every_grid_has_a_size_and_a_format_when_they_are_not_given()
     for (grid, _, _) in GRID_CODES {
         let start = match grid {
             "square" => "+---",
-            "toroidal" => "{",
             _ => "<svg",
         };
         assert!(
@@ -523,9 +515,9 @@ fn ascii_is_refused_where_it_cannot_draw_the_grid() -> Result<(), Box<dyn std::e
 }
 
 #[test]
-fn solve_draws_the_same_path_from_a_share_code_and_from_json_on_every_grid_that_can_be_drawn()
+fn solve_draws_the_same_path_from_a_share_code_and_from_json_on_every_grid()
 -> Result<(), Box<dyn std::error::Error>> {
-    for (grid, code) in drawn_codes() {
+    for (grid, _, code) in GRID_CODES {
         let json = stdout_of(&["gen", "--code", code, "--format", "json"], "")?;
         let plain = stdout_of(&["gen", "--code", code, "--format", "svg"], "")?;
         for solver in ["bfs", "bidirectional-bfs", "dijkstra", "dfs"] {
@@ -551,25 +543,6 @@ fn a_solver_that_needs_a_square_grid_is_refused_on_another()
         }
     }
     Ok(())
-}
-
-#[test]
-fn a_toroidal_grid_is_read_but_not_drawn() -> Result<(), Box<dyn std::error::Error>> {
-    let reason = "a toroidal grid cannot be drawn";
-    let code = "VF1-wilson-toroidal-7x6-42";
-    let file = scratch("toroidal.png");
-    let path = file.to_string_lossy().into_owned();
-    for command in ["gen", "solve"] {
-        assert_refused(&[command, "--code", code, "--format", "svg"], reason)?;
-        assert_refused(
-            &[
-                command, "--code", code, "--format", "png", "--output", &path,
-            ],
-            reason,
-        )?;
-    }
-    assert!(!file.exists());
-    assert_refused(&["solve", "--code", code], reason)
 }
 
 #[test]

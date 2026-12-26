@@ -5,8 +5,7 @@
 //! reads a maze and draws the path from its entry to its exit, as text, SVG or
 //! PNG.
 //!
-//! Text is for the square grid only. A toroidal grid cannot be drawn, so it is
-//! only written as JSON.
+//! Text is for the square grid only.
 //!
 //! ```text
 //! volun gen --algo wilson --seed 42

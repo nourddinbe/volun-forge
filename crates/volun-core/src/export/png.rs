@@ -89,7 +89,7 @@ impl<G: Shape> Maze<G> {
         let border: Vec<Segment> = self.grid().border().collect();
         let layout = Layout::new(&border, pixels_per_cell, limits)?;
         let mut canvas = Canvas::new(layout.width, layout.height);
-        for wall in border.iter().copied().chain(self.walls()) {
+        for wall in self.closed_border().chain(self.walls()) {
             canvas.stroke(
                 layout.map(wall.start()),
                 layout.map(wall.end()),
@@ -104,16 +104,10 @@ impl<G: Shape> Maze<G> {
     }
 
     fn mark(&self, canvas: &mut Canvas, layout: &Layout, solution: &Solution) {
-        let centers: Vec<Point> = solution
-            .path()
-            .unwrap_or_default()
-            .iter()
-            .filter_map(|cell| self.grid().center(*cell))
-            .map(|center| layout.map(center))
-            .collect();
-        for pair in centers.windows(2) {
+        let lines = self.path_lines(solution.path().unwrap_or_default());
+        for pair in lines.iter().flat_map(|line| line.windows(2)) {
             if let [from, to] = pair {
-                canvas.stroke(*from, *to, layout.half_width);
+                canvas.stroke(layout.map(*from), layout.map(*to), layout.half_width);
             }
         }
         canvas.paint(PATH.rgb);
