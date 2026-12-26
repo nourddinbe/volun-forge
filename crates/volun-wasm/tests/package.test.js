@@ -280,3 +280,57 @@ test("a rule that is not allowed is an error and is not added", () => {
   for (let tick = 0; tick < 10; tick += 1) assert.equal(maze.tick().length, 0);
   assert.deepEqual(maze.walls(), walls);
 });
+
+function follow(field, from) {
+  const path = [from];
+  while (field[path.at(-1)] !== path.at(-1)) {
+    path.push(field[path.at(-1)]);
+    assert.ok(path.length <= field.length, "the field goes in circles");
+  }
+  return path;
+}
+
+function assertLeads(maze, start, target) {
+  const field = maze.flowField(target);
+  const walls = maze.walls();
+  const sides = new Map([[-start.width, 1], [1, 2], [start.width, 4], [-1, 8]]);
+  assert.ok(field instanceof Uint32Array);
+  assert.equal(field.length, walls.length);
+  for (const cell of field.keys()) {
+    const path = follow(field, cell);
+    assert.equal(path.at(-1), target);
+    for (const [at, next] of path.slice(1).entries()) {
+      assert.ok(!(walls[path[at]] & sides.get(next - path[at])), `${path[at]} to ${next}`);
+    }
+  }
+}
+
+test("a flow field leads from every cell to the target", () => {
+  const maze = looped();
+  for (const target of [maze.entry, 31, maze.exit]) assertLeads(maze, maze, target);
+});
+
+test("the flow field of a dynamic maze follows its changes", () => {
+  const start = make("wilson", SEED);
+  const maze = start.dynamic();
+  maze.shiftOrigin({ ...ORIGIN, steps: 50 });
+  for (let tick = 0; tick < 10; tick += 1) {
+    maze.tick();
+    assertLeads(maze, start, start.exit);
+  }
+});
+
+test("a target that is not in the grid is an error", () => {
+  const maze = make("wilson", SEED);
+  for (const target of [54, -1, 1.5, 2 ** 32, "3", undefined]) {
+    const expected = { name: "Error", message: /target/ };
+    assert.throws(() => maze.flowField(target), expected, String(target));
+    assert.throws(() => maze.dynamic().flowField(target), expected, String(target));
+  }
+});
+
+test("the difficulty goes from 0 to 100 and is the one of the library", () => {
+  const maze = Maze.square(4, 3).generate("depth-first", { seed: 7 });
+  assert.equal(maze.difficulty, 53);
+  assert.equal(Maze.square(1, 1).generate("wilson", { seed: 0 }).difficulty, 0);
+});
