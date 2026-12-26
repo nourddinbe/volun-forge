@@ -2,12 +2,12 @@ use std::collections::BTreeSet;
 
 use volun_core::{CellId, Maze, Rng, Seed, SquareGrid};
 use volun_dynamic::{
-    Announcement, Doors, Event, Every, Guarded, Line, Mutation, Rotation, Shift, ShiftOrigin,
-    Solvable, Ticks, Turn, Way,
+    Announcement, Doors, Event, Every, Guarded, Line, Mutation, Rotation, SetWall, Shift,
+    ShiftOrigin, Solvable, Ticks, Turn, Way,
 };
 use wasm_bindgen::prelude::*;
 
-use crate::{flow, number, options, walls};
+use crate::{cell, flow, number, options, walls};
 
 const MAX_ANNOUNCED_TICKS: u64 = 10_000;
 const MAX_STEPS: u32 = 10_000;
@@ -74,6 +74,9 @@ enum Family {
 ///
 /// Each rule runs once every so many ticks. A change that would cut the way
 /// from the entry to the exit is left out, so the maze can always be solved.
+///
+/// A maze by hand can start with no way to the exit. Until a wall that opens
+/// makes one, the rules change nothing and no wall can be closed.
 #[wasm_bindgen]
 #[derive(Debug)]
 pub struct DynamicMaze {
@@ -112,6 +115,15 @@ impl DynamicMaze {
             Guarded::new(mutation, Solvable),
         );
         Ok(())
+    }
+
+    fn move_wall(&mut self, wall: impl Mutation<SquareGrid>) -> Result<Vec<u32>, JsError> {
+        if self.family == Some(Family::Perfect) {
+            return Err(JsError::new(
+                "a maze with the rule shiftOrigin has no walls to move by hand",
+            ));
+        }
+        Ok(changed(self.maze.run(wall)?))
     }
 }
 
@@ -210,6 +222,40 @@ impl DynamicMaze {
             )));
         }
         self.add(options, Family::Perfect, ShiftOrigin::new(origin, steps))
+    }
+
+    /// Opens the wall between two cells that touch, now and not in a tick.
+    ///
+    /// The cells are places in the buffer of the walls. Returns the two cells, or
+    /// nothing when the wall was already open. The rules go on from there, so
+    /// ask again for what was announced.
+    ///
+    /// # Errors
+    ///
+    /// Throws an `Error` when the cells do not touch, and when the maze has the
+    /// rule `shiftOrigin`, which needs its walls as they are.
+    pub fn open(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "number")] a: &JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] b: &JsValue,
+    ) -> Result<Vec<u32>, JsError> {
+        self.move_wall(SetWall::open(cell(a)?, cell(b)?))
+    }
+
+    /// Closes the wall between two cells that touch, now and not in a tick.
+    ///
+    /// It is as `open`. It also returns nothing when the wall stays open because
+    /// closing it would cut the way to the exit.
+    ///
+    /// # Errors
+    ///
+    /// Throws an `Error` in the same cases as `open`.
+    pub fn close(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "number")] a: &JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] b: &JsValue,
+    ) -> Result<Vec<u32>, JsError> {
+        self.move_wall(Guarded::new(SetWall::close(cell(a)?, cell(b)?), Solvable))
     }
 
     /// Moves the clock one tick and runs the rules that are due.
