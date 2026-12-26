@@ -1,4 +1,4 @@
-use crate::{CellId, Grid, GridError, Limits, SquareGrid};
+use crate::{CellId, Grid, GridError, Limits, Point, Segment, Shape, SquareGrid};
 
 /// A rectangular grid whose edges touch the opposite edges.
 ///
@@ -7,6 +7,9 @@ use crate::{CellId, Grid, GridError, Limits, SquareGrid};
 /// Every cell has four neighbors, also those on the edges. A side of one or
 /// two cells has no cell that wraps to a different neighbor, so it gives
 /// fewer.
+///
+/// It is drawn flat. A passage that wraps is a gap in both edges, and a path
+/// that goes through it leaves by one and comes back by the other.
 ///
 /// ```
 /// use volun_core::{Grid, ToroidalGrid};
@@ -93,6 +96,56 @@ impl Grid for ToroidalGrid {
     }
 }
 
+impl Shape for ToroidalGrid {
+    fn wall(&self, first: CellId, second: CellId) -> Option<Segment> {
+        self.square.wall(first, second)
+    }
+
+    fn border(&self) -> impl Iterator<Item = Segment> {
+        let (right, bottom) = (self.width(), self.height());
+        let rows = [0, bottom].map(|y| (0..right).map(move |x| across(x, y)));
+        let columns = [0, right].map(|x| (0..bottom).map(move |y| down(x, y)));
+        rows.into_iter()
+            .flatten()
+            .chain(columns.into_iter().flatten())
+    }
+
+    fn seam(&self, first: CellId, second: CellId) -> Option<[Segment; 2]> {
+        let ((first_x, first_y), (second_x, second_y)) =
+            (self.position(first)?, self.position(second)?);
+        if first_y == second_y {
+            let sides = opposite(first_x, second_x, self.width())?;
+            return Some(sides.map(|x| down(x, first_y)));
+        }
+        let sides = opposite(first_y, second_y, self.height())?;
+        (first_x == second_x).then(|| sides.map(|y| across(first_x, y)))
+    }
+
+    fn center(&self, cell: CellId) -> Option<Point> {
+        self.square.center(cell)
+    }
+}
+
+fn across(x: u32, y: u32) -> Segment {
+    let (x, y) = (f64::from(x), f64::from(y));
+    Segment::new(Point::new(x, y), Point::new(x + 1.0, y))
+}
+
+fn down(x: u32, y: u32) -> Segment {
+    let (x, y) = (f64::from(x), f64::from(y));
+    Segment::new(Point::new(x, y), Point::new(x, y + 1.0))
+}
+
+fn opposite(first: u32, second: u32, length: u32) -> Option<[u32; 2]> {
+    // The two cells of a side of two already touch in the middle.
+    let last = length.checked_sub(1).filter(|last| *last > 1)?;
+    match (first, second) {
+        (0, end) if end == last => Some([0, length]),
+        (end, 0) if end == last => Some([length, 0]),
+        _ => None,
+    }
+}
+
 fn before(value: u32, length: u32) -> u32 {
     value.checked_sub(1).unwrap_or(length - 1)
 }
@@ -104,7 +157,9 @@ fn after(value: u32, length: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{check_every_generic_generator, check_grid_contract, id, indexes};
+    use crate::testing::{
+        check_border_has_no_gap, check_every_generic_generator, check_grid_contract, id, indexes,
+    };
 
     fn grid(width: u32, height: u32) -> Result<ToroidalGrid, GridError> {
         ToroidalGrid::new(width, height)
@@ -181,6 +236,46 @@ mod tests {
         assert_eq!(neighbors(grid(1, 5)?, 0, 0), [4, 1]);
         assert_eq!(neighbors(grid(5, 1)?, 0, 0), [1, 4]);
         assert_eq!(neighbors(grid(1, 1)?, 0, 0), Vec::<usize>::new());
+        Ok(())
+    }
+
+    #[test]
+    fn cells_that_touch_have_a_wall_or_a_seam_that_is_the_same_from_either_side()
+    -> Result<(), GridError> {
+        for (width, height) in [(1, 6), (6, 1), (2, 2), (2, 7), (3, 3), (5, 4)] {
+            let torus = grid(width, height)?;
+            let border: Vec<_> = torus.border().collect();
+            for (first, second) in torus.edges() {
+                let (wall, seam) = (torus.wall(first, second), torus.seam(first, second));
+                assert_ne!(wall.is_some(), seam.is_some());
+                assert_eq!(wall, torus.wall(second, first));
+                let turned = torus.seam(second, first);
+                assert_eq!(seam, turned.map(|[near, far]| [far, near]));
+                assert!(seam.iter().flatten().all(|side| border.contains(side)));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_seam_is_beside_each_of_its_cells() -> Result<(), GridError> {
+        let torus = grid(4, 3)?;
+        assert_eq!(torus.seam(id(7), id(4)), Some([down(4, 1), down(0, 1)]));
+        assert_eq!(
+            torus.seam(id(2), id(10)),
+            Some([across(2, 0), across(2, 3)])
+        );
+        for (first, second) in [(0, 1), (0, 11), (0, 2), (0, 12)] {
+            assert_eq!(torus.seam(id(first), id(second)), None);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_border_goes_around_the_grid() -> Result<(), GridError> {
+        let torus = grid(4, 3)?;
+        assert_eq!(torus.border().count(), 14);
+        check_border_has_no_gap(&torus);
         Ok(())
     }
 

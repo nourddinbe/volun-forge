@@ -1,4 +1,6 @@
-use crate::{Maze, Segment, Shape};
+use std::collections::BTreeSet;
+
+use crate::{CellId, Maze, Point, Segment, Shape};
 
 pub(crate) const STROKE: f64 = 0.1;
 pub(crate) const MARK_RADIUS: f64 = 0.2;
@@ -64,10 +66,51 @@ fn extent(values: impl Iterator<Item = f64>) -> (f64, f64) {
 }
 
 impl<G: Shape> Maze<G> {
+    pub(crate) fn closed_border(&self) -> impl Iterator<Item = Segment> {
+        let grid = self.grid();
+        let gaps: BTreeSet<_> = grid
+            .edges()
+            .filter(|(first, second)| self.is_open(*first, *second))
+            .filter_map(|(first, second)| grid.seam(first, second))
+            .flatten()
+            .map(exactly)
+            .collect();
+        grid.border()
+            .filter(move |side| !gaps.contains(&exactly(*side)))
+    }
+
+    pub(crate) fn path_lines(&self, cells: &[CellId]) -> Vec<Vec<Point>> {
+        let mut lines = Vec::new();
+        let mut line = Vec::new();
+        for (place, &cell) in cells.iter().enumerate() {
+            let before = place.checked_sub(1).map(|before| cells[before]);
+            if let Some([leaves, comes_back]) = before.and_then(|b| self.grid().seam(b, cell)) {
+                line.push(middle(leaves));
+                lines.push(std::mem::replace(&mut line, vec![middle(comes_back)]));
+            }
+            line.extend(self.grid().center(cell));
+        }
+        lines.push(line);
+        lines
+    }
+
     pub(crate) fn walls(&self) -> impl Iterator<Item = Segment> {
         self.grid()
             .edges()
             .filter(|(first, second)| !self.is_open(*first, *second))
             .filter_map(|(first, second)| self.grid().wall(first, second))
     }
+}
+
+fn exactly(segment: Segment) -> [u64; 4] {
+    let (start, end) = (segment.start(), segment.end());
+    [start.x(), start.y(), end.x(), end.y()].map(f64::to_bits)
+}
+
+fn middle(segment: Segment) -> Point {
+    let (start, end) = (segment.start(), segment.end());
+    Point::new(
+        f64::midpoint(start.x(), end.x()),
+        f64::midpoint(start.y(), end.y()),
+    )
 }
