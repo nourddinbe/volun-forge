@@ -69,10 +69,6 @@ fn in_order(a: CellId, b: CellId) -> (CellId, CellId) {
 
 #[cfg(test)]
 mod tests {
-    use proptest::prelude::any;
-    use proptest::test_runner::TestCaseError;
-    use proptest::{prop_assert, prop_assert_eq, proptest};
-
     use super::*;
     use crate::SquareGrid;
     use crate::generators::Kruskal;
@@ -131,40 +127,49 @@ mod tests {
         Ok(())
     }
 
-    proptest! {
-        #[test]
-        fn a_filled_maze_joins_every_cell_and_keeps_what_was_drawn(
-            drawn in proptest::collection::vec(0u8..3, 24),
-            seed in any::<u64>(),
-        ) {
-            let fail = |error: MazeError| TestCaseError::fail(error.to_string());
-            let mut before = open_maze(4, 4, &[]).map_err(|error| TestCaseError::fail(error.to_string()))?;
-            let walls: Vec<_> = before.grid().edges().zip(drawn).collect();
-            let pick = |kind| walls.iter().filter(move |wall| wall.1 == kind).map(|wall| wall.0);
-            for (a, b) in pick(1) {
-                before.open(a, b).map_err(fail)?;
-            }
-            let fixed: Vec<_> = pick(2).collect();
-            let mut all_open = before.clone();
-            for (a, b) in pick(0) {
-                all_open.open(a, b).map_err(fail)?;
-            }
-            let mut maze = before.clone();
-            let filled = maze.fill(&fixed, Seed::new(seed));
-            prop_assert_eq!(filled.is_ok(), all_open.walk(id(0)).count() == 16);
-            let Ok(steps) = filled else {
-                prop_assert_eq!(maze, before);
-                return Ok(());
-            };
-            prop_assert_eq!(maze.walk(id(0)).count(), 16);
-            prop_assert!(pick(1).all(|(a, b)| maze.is_open(a, b)));
-            prop_assert!(fixed.iter().all(|&(a, b)| !maze.is_open(a, b)));
-            for step in steps {
-                let mut without = maze.clone();
-                if let Step::Open(a, b) = step {
-                    without.close(a, b).map_err(fail)?;
+    #[cfg(not(target_family = "wasm"))]
+    mod properties {
+        use proptest::prelude::any;
+        use proptest::test_runner::TestCaseError;
+        use proptest::{prop_assert, prop_assert_eq, proptest};
+
+        use super::*;
+
+        proptest! {
+            #[test]
+            fn a_filled_maze_joins_every_cell_and_keeps_what_was_drawn(
+                drawn in proptest::collection::vec(0u8..3, 24),
+                seed in any::<u64>(),
+            ) {
+                let fail = |error: MazeError| TestCaseError::fail(error.to_string());
+                let mut before = open_maze(4, 4, &[]).map_err(|error| TestCaseError::fail(error.to_string()))?;
+                let walls: Vec<_> = before.grid().edges().zip(drawn).collect();
+                let pick = |kind| walls.iter().filter(move |wall| wall.1 == kind).map(|wall| wall.0);
+                for (a, b) in pick(1) {
+                    before.open(a, b).map_err(fail)?;
                 }
-                prop_assert!(without.walk(id(0)).count() < 16);
+                let fixed: Vec<_> = pick(2).collect();
+                let mut all_open = before.clone();
+                for (a, b) in pick(0) {
+                    all_open.open(a, b).map_err(fail)?;
+                }
+                let mut maze = before.clone();
+                let filled = maze.fill(&fixed, Seed::new(seed));
+                prop_assert_eq!(filled.is_ok(), all_open.walk(id(0)).count() == 16);
+                let Ok(steps) = filled else {
+                    prop_assert_eq!(maze, before);
+                    return Ok(());
+                };
+                prop_assert_eq!(maze.walk(id(0)).count(), 16);
+                prop_assert!(pick(1).all(|(a, b)| maze.is_open(a, b)));
+                prop_assert!(fixed.iter().all(|&(a, b)| !maze.is_open(a, b)));
+                for step in steps {
+                    let mut without = maze.clone();
+                    if let Step::Open(a, b) = step {
+                        without.close(a, b).map_err(fail)?;
+                    }
+                    prop_assert!(without.walk(id(0)).count() < 16);
+                }
             }
         }
     }
