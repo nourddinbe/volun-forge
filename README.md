@@ -1,20 +1,41 @@
 # Volun Forge
 
-A fast, modular maze library in Rust. Generate, solve and change mazes over time.
+[![CI](https://github.com/nourddinbe/volun-forge/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/nourddinbe/volun-forge/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
+[![Rust 1.88+](https://img.shields.io/badge/rust-1.88%2B-orange)](Cargo.toml)
 
-![CI](https://github.com/nourddinbe/volun-forge/actions/workflows/ci.yml/badge.svg)
-![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)
+A fast, modular maze library in Rust. Generate, solve and change mazes over time, from Rust, JavaScript or the command line.
 
-## Example
+## Features
+
+| | |
+| --- | --- |
+| **Generators** | 12, such as Wilson, Kruskal, Prim, Eller and Origin Shift |
+| **Solvers** | 8, such as A\*, Dijkstra, breadth-first and flow field |
+| **Grids** | Square, hexagonal, triangular, polar, toroidal, or your own |
+| **Dynamic mazes** | Walls that move over time, with an exit that can always be reached |
+| **Formats** | Text, SVG, PNG, JSON and share codes |
+| **Reproducible** | The same seed gives the same maze on every platform |
+
+## Installation
+
+```toml
+[dependencies]
+volun = { git = "https://github.com/nourddinbe/volun-forge", branch = "dev" }
+```
+
+The features `serde`, `svg` and `png` add those formats.
+
+## Usage
 
 ```rust
-use volun::generators::DepthFirst;
+use volun::generators::Wilson;
 use volun::solvers::BreadthFirst;
 use volun::{Maze, SquareGrid};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let maze = Maze::builder(SquareGrid::new(20, 10)?)
-        .generator(DepthFirst)
+        .generator(Wilson)
         .seed(42)
         .build()?;
     let solution = maze.solve(&BreadthFirst, maze.entry(), maze.exit());
@@ -23,54 +44,38 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-## Command line
+### Command line
 
 ```bash
-cargo run -p volun-cli -- gen --algo wilson --seed 42
-cargo run -p volun-cli -- gen --grid polar --rings 12 --output maze.svg
-cargo run -p volun-cli -- gen --code VF1-wilson-20x10-42 --format svg --output maze.svg
-cargo run -p volun-cli -- gen --format json | cargo run -p volun-cli -- solve --solver a-star
+cargo install --git https://github.com/nourddinbe/volun-forge --branch dev volun-cli
+volun gen --grid polar --rings 12 --output maze.svg
 ```
 
-The formats are `ascii`, `svg`, `png` and `json`. The `png` format needs `--output`. The grids are `square`, `toroidal`, `hexagonal`, `triangular` and `polar`. The `ascii` format is for the square grid, and a toroidal grid is only written as `json`. Run `volun --help` to see every option.
+### JavaScript
 
-## JavaScript
+Build the package with `make npm`, which writes it in `target/npm`. It has the square grid.
 
 ```js
 import init, { Maze } from "@volun/forge";
 
 await init();
-const maze = Maze.square(40, 30).generate("wilson", { seed: 42 });
-const walls = maze.walls(); // one byte for each cell
-```
+const maze = Maze.square(40, 30).generate("wilson", { seed: 42, braid: 30 });
+const walls = maze.walls(); // one byte for each cell: 1 up, 2 right, 4 down, 8 left
 
-A bit that is set is a wall: 1 is up, 2 is right, 4 is down and 8 is left.
-
-A maze can change over time. The page decides how long a tick lasts, and the exit can always be reached.
-
-```js
-const moving = Maze.square(40, 30).generate("wilson", { seed: 42, braid: 30 }).dynamic();
+const moving = maze.dynamic();
 moving.rotate({ every: 60, x: 5, y: 5, size: 5, turn: "clockwise" });
-const warned = moving.announce(20); // the cells that change in the next 20 ticks
 const changed = moving.tick(); // the cells that have just changed
 ```
 
-The rules are `rotate`, `shift`, `doors` and `shiftOrigin`, which moves the walls one by one in a maze with no loops. `maze.flowField(target)` gives the next cell to the target from every cell, and `maze.difficulty` goes from 0 to 100. The package is not on npm yet. `make npm` builds it in `target/npm`, and `make web` opens an example.
+## Documentation
 
-## Try it
+- `make doc` opens the reference, with every generator, solver and grid.
+- `make web` opens an example in the browser.
+- [Benchmarks](docs/benchmarks.md) has the speed of each algorithm.
 
-```bash
-git clone https://github.com/nourddinbe/volun-forge
-cd volun-forge
-make demo   # draws a maze as SVG and PNG in target/demo
-make doc    # opens the documentation of the API
-```
+## Contributing
 
-## More
-
-- [Contributing](CONTRIBUTING.md)
-- [Conventions](docs/conventions.md)
-- [Benchmarks](docs/benchmarks.md)
+Read [CONTRIBUTING.md](CONTRIBUTING.md) first. Report a security problem as [SECURITY.md](SECURITY.md) says.
 
 ## License
 
