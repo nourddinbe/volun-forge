@@ -16,6 +16,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+thiserror = "2.0.21"
 volun-core.workspace = true
 
 [target.'cfg(not(target_family = "wasm"))'.dev-dependencies]

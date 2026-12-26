@@ -17,8 +17,9 @@
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Limits {
-    max_cells: u32,
-    max_pixels: u32,
+    cells: u32,
+    pixels: u32,
+    states: u32,
 }
 
 impl Limits {
@@ -28,12 +29,16 @@ impl Limits {
     /// The most pixels that an image may have by default, 8192 by 8192.
     pub const DEFAULT_MAX_PIXELS: u32 = 1 << 26;
 
+    /// The most states that a search may look at by default, about four million.
+    pub const DEFAULT_MAX_STATES: u32 = 1 << 22;
+
     /// Creates the default limits.
     #[must_use]
     pub const fn new() -> Self {
         Self {
-            max_cells: Self::DEFAULT_MAX_CELLS,
-            max_pixels: Self::DEFAULT_MAX_PIXELS,
+            cells: Self::DEFAULT_MAX_CELLS,
+            pixels: Self::DEFAULT_MAX_PIXELS,
+            states: Self::DEFAULT_MAX_STATES,
         }
     }
 
@@ -43,25 +48,49 @@ impl Limits {
     /// makes no difference.
     #[must_use]
     pub const fn with_max_cells(self, max_cells: u32) -> Self {
-        Self { max_cells, ..self }
+        Self {
+            cells: max_cells,
+            ..self
+        }
     }
 
     /// Changes the most pixels that an image may have.
     #[must_use]
     pub const fn with_max_pixels(self, max_pixels: u32) -> Self {
-        Self { max_pixels, ..self }
+        Self {
+            pixels: max_pixels,
+            ..self
+        }
+    }
+
+    /// Changes the most states that a search may look at.
+    ///
+    /// A state is a place of the person and of everything that can be moved, as
+    /// in a puzzle with levers.
+    #[must_use]
+    pub const fn with_max_states(self, max_states: u32) -> Self {
+        Self {
+            states: max_states,
+            ..self
+        }
     }
 
     /// Returns the most cells that a grid may have.
     #[must_use]
     pub const fn max_cells(self) -> u32 {
-        self.max_cells
+        self.cells
     }
 
     /// Returns the most pixels that an image may have.
     #[must_use]
     pub const fn max_pixels(self) -> u32 {
-        self.max_pixels
+        self.pixels
+    }
+
+    /// Returns the most states that a search may look at.
+    #[must_use]
+    pub const fn max_states(self) -> u32 {
+        self.states
     }
 }
 
@@ -94,6 +123,14 @@ mod tests {
         assert_eq!(limits.max_pixels(), 100);
         assert_eq!(limits.max_cells(), Limits::DEFAULT_MAX_CELLS);
         assert_eq!(Limits::new().max_pixels(), Limits::DEFAULT_MAX_PIXELS);
+    }
+
+    #[test]
+    fn the_most_states_can_be_changed() {
+        let limits = Limits::new().with_max_states(100);
+        assert_eq!(limits.max_states(), 100);
+        assert_eq!(limits.max_cells(), Limits::DEFAULT_MAX_CELLS);
+        assert_eq!(Limits::new().max_states(), Limits::DEFAULT_MAX_STATES);
     }
 
     #[test]
