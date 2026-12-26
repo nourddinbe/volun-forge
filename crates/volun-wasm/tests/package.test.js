@@ -389,3 +389,41 @@ test("a wall between cells that do not touch is an error and nothing changes", (
   }
   assert.deepEqual(maze.walls(), ROOMS);
 });
+
+test("a person moves the walls of a maze that changes", () => {
+  const start = looped();
+  const maze = start.dynamic();
+  maze.rotate(ROTATION);
+  const wall = start.walls().findIndex((walls, cell) => cell % 9 < 8 && walls & RIGHT);
+  assert.deepEqual(maze.open(wall, wall + 1), Uint32Array.of(wall, wall + 1));
+  assert.equal(maze.open(wall, wall + 1).length, 0);
+  assert.ok(!(maze.walls()[wall] & RIGHT));
+  assert.equal(maze.now, 0);
+  for (let turn = 0; turn < 10; turn += 1) {
+    const warned = maze.announce(2);
+    assert.equal(maze.tick().length, 0);
+    assert.deepEqual(maze.tick(), warned);
+  }
+});
+
+test("a wall that a person closes never cuts the way to the exit", () => {
+  const start = make("wilson", SEED);
+  const maze = start.dynamic();
+  const next = maze.flowField(start.exit)[start.entry];
+  assert.equal(maze.close(start.entry, next).length, 0);
+  assert.deepEqual(maze.walls(), start.walls());
+});
+
+test("a wall that cannot be moved by hand is an error and nothing changes", () => {
+  const maze = make("wilson", SEED).dynamic();
+  const walls = maze.walls();
+  for (const [a, b] of [[0, 2], [8, 9], [0, 54], [0, -1], [0, undefined]]) {
+    const expected = { name: "Error", message: /cell/ };
+    assert.throws(() => maze.open(a, b), expected, `open ${a} ${b}`);
+    assert.throws(() => maze.close(a, b), expected, `close ${a} ${b}`);
+  }
+  maze.shiftOrigin(ORIGIN);
+  assert.throws(() => maze.open(0, 1), { name: "Error", message: /shiftOrigin/ });
+  assert.throws(() => maze.close(0, 1), { name: "Error", message: /shiftOrigin/ });
+  assert.deepEqual(maze.walls(), walls);
+});

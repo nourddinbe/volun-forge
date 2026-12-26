@@ -129,6 +129,34 @@ impl<G: Grid> DynamicMaze<G> {
         }
         Ok(events)
     }
+
+    /// Runs a mutation now, between two ticks, and returns its events.
+    ///
+    /// It is for the changes that no rule makes, such as a wall that a person
+    /// moves. The clock does not move, and the rules go on from the maze as the
+    /// mutation left it. The mutation takes its random numbers from the ones of
+    /// the maze, so the same seed and the same changes give the same maze.
+    ///
+    /// Wrap it in a [`Guarded`](crate::Guarded) to refuse a change that breaks a
+    /// guarantee.
+    ///
+    /// ```
+    /// # use volun_core::{CellId, Maze, Seed, SquareGrid};
+    /// use volun_dynamic::{DynamicMaze, Event, SetWall};
+    ///
+    /// # let maze = Maze::new(SquareGrid::new(2, 1)?);
+    /// let (a, b) = (CellId::new(0), CellId::new(1));
+    /// let mut dynamic = DynamicMaze::new(maze, Seed::new(1));
+    /// assert_eq!(dynamic.run(SetWall::open(a, b))?, [Event::WallOpened(a, b)]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the mutation.
+    pub fn run<M: Mutation<G>>(&mut self, mut mutation: M) -> Result<Vec<Event>, MazeError> {
+        mutation.mutate(&mut self.maze, &mut self.rng)
+    }
 }
 
 impl<G: Grid + Clone> DynamicMaze<G> {
@@ -199,7 +227,8 @@ mod tests {
     use volun_core::SquareGrid;
 
     use super::*;
-    use crate::testing::{Failing, Pulse, Wander, id, maze};
+    use crate::testing::{Failing, Pulse, Wander, id, maze, open_maze};
+    use crate::{Guarded, SetWall, Solvable};
 
     fn run(seed: u64, ticks: u32) -> (DynamicMaze<SquareGrid>, Vec<Event>) {
         let mut dynamic = DynamicMaze::new(maze(), Seed::new(seed))
@@ -286,6 +315,31 @@ mod tests {
         );
         assert_eq!(dynamic.tick(), Ok(vec![Event::WallClosed(id(0), id(1))]));
         assert!(!dynamic.maze().is_open(id(0), id(1)));
+    }
+
+    #[test]
+    fn a_change_between_ticks_does_not_move_the_clock() {
+        let mut dynamic = DynamicMaze::new(open_maze(3, 1, &[]), Seed::new(1));
+        let events = dynamic.run(SetWall::open(id(0), id(1)));
+        assert_eq!(events, Ok(vec![Event::WallOpened(id(0), id(1))]));
+        assert!(dynamic.maze().is_open(id(0), id(1)));
+        assert_eq!(dynamic.now(), Ticks::new(0));
+    }
+
+    #[test]
+    fn a_change_between_ticks_that_breaks_its_guarantee_is_refused() {
+        let line = open_maze(3, 1, &[(0, 1), (1, 2)]);
+        let mut dynamic = DynamicMaze::new(line.clone(), Seed::new(1));
+        let close = Guarded::new(SetWall::close(id(1), id(2)), Solvable);
+        assert_eq!(dynamic.run(close), Ok(Vec::new()));
+        assert_eq!(dynamic.maze(), &line);
+    }
+
+    #[test]
+    fn a_change_between_ticks_that_fails_gives_its_error() {
+        let mut dynamic = DynamicMaze::new(maze(), Seed::new(1));
+        assert_eq!(dynamic.run(Failing), Err(MazeError::NotNeighbors));
+        assert_eq!(dynamic.maze(), &maze());
     }
 
     #[test]
@@ -412,6 +466,25 @@ mod tests {
                 happened.extend(events.into_iter().map(|event| (dynamic.now(), event)));
             }
             let announced: Vec<_> = announced.iter().map(|one| (one.at(), one.event())).collect();
+            prop_assert_eq!(announced, happened);
+        }
+
+        #[test]
+        fn the_rules_go_on_from_a_change_by_hand(seed in any::<u64>(), pick in 0usize..60, ticks in 0u64..=40) {
+            let fail = |error: MazeError| TestCaseError::fail(error.to_string());
+            let play = || -> Result<_, MazeError> {
+                let (mut dynamic, _) = run(seed, 5);
+                let (a, b) = dynamic.maze().grid().edges().nth(pick).ok_or(MazeError::NotNeighbors)?;
+                dynamic.run(SetWall::open(a, b))?;
+                Ok(dynamic)
+            };
+            let (mut played, again) = (play().map_err(fail)?, play().map_err(fail)?);
+            let announced = again.announce(Ticks::new(ticks)).map_err(fail)?;
+            let mut happened = Vec::new();
+            for _ in 0..ticks {
+                let events = played.tick().map_err(fail)?;
+                happened.extend(events.into_iter().map(|event| Announcement::new(played.now(), event)));
+            }
             prop_assert_eq!(announced, happened);
         }
 
