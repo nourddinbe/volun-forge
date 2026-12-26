@@ -6,7 +6,8 @@ const UNREACHED: u32 = u32::MAX;
 
 /// A map that tells, from every cell, which way to go to reach a target.
 ///
-/// One search from the target gives the answer for every cell, so many walkers
+/// There can be several targets, and each cell leads to the nearest one. One
+/// search from the targets gives the answer for every cell, so many walkers
 /// can go to the same place for the price of one search. It gives the next cell
 /// and the number of steps, and it works with any grid.
 ///
@@ -29,7 +30,7 @@ const UNREACHED: u32 = u32::MAX;
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlowField {
-    target: CellId,
+    targets: Vec<CellId>,
     distances: Vec<u32>,
     directions: Vec<Option<CellId>>,
 }
@@ -38,8 +39,29 @@ impl FlowField {
     /// Builds the field of a maze for a target.
     #[must_use]
     pub fn new<G: Grid>(maze: &Maze<G>, target: CellId) -> Self {
+        Self::to_nearest(maze, [target])
+    }
+
+    /// Builds the field that leads each cell to its nearest target.
+    ///
+    /// It is for a maze with several exits. A cell that has two targets
+    /// at the same distance goes to the one that was given first.
+    ///
+    /// ```
+    /// # use volun_core::generators::DepthFirst;
+    /// # use volun_core::{Maze, Seed, SquareGrid};
+    /// use volun_core::solvers::FlowField;
+    ///
+    /// # let maze = Maze::generate(SquareGrid::new(5, 5)?, &DepthFirst, Seed::new(1))?;
+    /// let field = FlowField::to_nearest(&maze, [maze.entry(), maze.exit()]);
+    /// assert_eq!(field.distance(maze.entry()), Some(0));
+    /// assert_eq!(field.distance(maze.exit()), Some(0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn to_nearest<G: Grid>(maze: &Maze<G>, targets: impl IntoIterator<Item = CellId>) -> Self {
         let mut field = Self {
-            target,
+            targets: targets.into_iter().collect(),
             distances: Vec::new(),
             directions: Vec::new(),
         };
@@ -47,18 +69,20 @@ impl FlowField {
         field
     }
 
-    /// Builds the field again for the same target, after the maze changed.
+    /// Builds the field again for the same targets, after the maze changed.
     pub fn rebuild<G: Grid>(&mut self, maze: &Maze<G>) {
         let count = maze.grid().cell_count();
         self.distances.clear();
         self.distances.resize(count, UNREACHED);
         self.directions.clear();
         self.directions.resize(count, None);
-        if !maze.grid().contains(self.target) {
-            return;
+        let mut queue = VecDeque::new();
+        for &target in &self.targets {
+            if let Some(steps) = self.distances.get_mut(target.index()) {
+                *steps = 0;
+                queue.push_back(target);
+            }
         }
-        self.distances[self.target.index()] = 0;
-        let mut queue = VecDeque::from([self.target]);
         while let Some(cell) = queue.pop_front() {
             let steps = self.distances[cell.index()].saturating_add(1);
             for next in maze.passages(cell) {
@@ -71,22 +95,22 @@ impl FlowField {
         }
     }
 
-    /// Returns the cell the field leads to.
+    /// Returns the cells the field leads to, in the order they were given.
     #[must_use]
-    pub const fn target(&self) -> CellId {
-        self.target
+    pub fn targets(&self) -> &[CellId] {
+        &self.targets
     }
 
-    /// Returns the next cell on the way to the target.
+    /// Returns the next cell on the way to the nearest target.
     ///
-    /// It is `None` at the target, outside of the grid, and from a cell that
-    /// has no way to the target.
+    /// It is `None` at a target, outside of the grid, and from a cell that
+    /// has no way to any target.
     #[must_use]
     pub fn direction(&self, cell: CellId) -> Option<CellId> {
         self.directions.get(cell.index()).copied().flatten()
     }
 
-    /// Returns the steps from `cell` to the target, or `None` if it has no way.
+    /// Returns the steps from `cell` to its target, or `None` if it has no way.
     #[must_use]
     pub fn distance(&self, cell: CellId) -> Option<u32> {
         self.distances
@@ -99,18 +123,23 @@ impl FlowField {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{Ring, id, loopy, reference_distances, reference_maze};
+    use crate::testing::{Ring, id, loopy, open_maze, reference_distances, reference_maze};
     use crate::{GridError, Seed, SquareGrid};
 
     fn assert_matches_the_distances<G: Grid>(field: &FlowField, maze: &Maze<G>) {
-        let expected = reference_distances(maze, field.target());
+        let expected: Vec<_> = field
+            .targets()
+            .iter()
+            .map(|target| reference_distances(maze, *target))
+            .collect();
         for cell in maze.grid().cells() {
-            let steps = Some(expected[cell.index()]).filter(|steps| *steps != u32::MAX);
+            let nearest = expected.iter().map(|steps| steps[cell.index()]).min();
+            let steps = nearest.filter(|steps| *steps != u32::MAX);
             assert_eq!(field.distance(cell), steps, "cell {}", cell.index());
         }
     }
 
-    fn assert_directions_lead_to_the_target<G: Grid>(field: &FlowField, maze: &Maze<G>) {
+    fn assert_directions_lead_to_a_target<G: Grid>(field: &FlowField, maze: &Maze<G>) {
         for start in maze.grid().cells() {
             let Some(steps) = field.distance(start) else {
                 continue;
@@ -121,7 +150,7 @@ mod tests {
                 assert!(next.is_some_and(|next| maze.is_open(cell, next)));
                 cell = next.unwrap_or(cell);
             }
-            assert_eq!(cell, field.target(), "from {}", start.index());
+            assert!(field.targets().contains(&cell), "from {}", start.index());
         }
     }
 
@@ -166,20 +195,56 @@ mod tests {
     fn the_directions_lead_to_the_target_in_as_many_steps_as_the_distance()
     -> Result<(), Box<dyn std::error::Error>> {
         let perfect = reference_maze()?;
-        assert_directions_lead_to_the_target(&FlowField::new(&perfect, id(5)), &perfect);
+        assert_directions_lead_to_a_target(&FlowField::new(&perfect, id(5)), &perfect);
         let with_loops = loopy(12, 9, 3)?;
         let field = FlowField::new(&with_loops, id(40));
         assert_matches_the_distances(&field, &with_loops);
-        assert_directions_lead_to_the_target(&field, &with_loops);
+        assert_directions_lead_to_a_target(&field, &with_loops);
         Ok(())
     }
 
     #[test]
     fn the_target_has_no_direction() -> Result<(), Box<dyn std::error::Error>> {
         let field = FlowField::new(&reference_maze()?, id(5));
-        assert_eq!(field.target(), id(5));
+        assert_eq!(field.targets(), [id(5)]);
         assert_eq!(field.direction(id(5)), None);
         assert_eq!(field.distance(id(5)), Some(0));
+        Ok(())
+    }
+
+    #[test]
+    fn each_cell_goes_to_the_nearest_of_several_targets() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let maze = loopy(12, 9, 3)?;
+        for targets in [vec![0, 107], vec![40, 5, 90], vec![7, 7]] {
+            let field = FlowField::to_nearest(&maze, targets.into_iter().map(id));
+            assert_matches_the_distances(&field, &maze);
+            assert_directions_lead_to_a_target(&field, &maze);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_cell_between_two_targets_goes_to_the_first_one() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let maze = open_maze(3, 1, &[(0, 1), (1, 2)])?;
+        for (first, second) in [(0, 2), (2, 0)] {
+            let field = FlowField::to_nearest(&maze, [id(first), id(second)]);
+            assert_eq!(field.direction(id(1)), Some(id(first)));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_targets_outside_of_the_grid_are_left_out() -> Result<(), Box<dyn std::error::Error>> {
+        let maze = reference_maze()?;
+        let field = FlowField::to_nearest(&maze, [id(99), id(5)]);
+        assert_eq!(
+            field.direction(id(0)),
+            FlowField::new(&maze, id(5)).direction(id(0))
+        );
+        let nowhere = FlowField::to_nearest(&maze, []);
+        assert_eq!(nowhere.distance(id(0)), None);
         Ok(())
     }
 
@@ -223,7 +288,7 @@ mod tests {
         let maze = Maze::generate(Ring(9), &crate::generators::DepthFirst, Seed::new(2))?;
         let field = FlowField::new(&maze, id(3));
         assert_matches_the_distances(&field, &maze);
-        assert_directions_lead_to_the_target(&field, &maze);
+        assert_directions_lead_to_a_target(&field, &maze);
         Ok(())
     }
 
