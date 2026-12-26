@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { before, test } from "node:test";
 
-import init, { Maze } from "../../../target/npm/volun_forge.js";
+import init, { Maze, Puzzle } from "../../../target/npm/volun_forge.js";
 
 const UP = 1;
 const RIGHT = 2;
@@ -426,4 +426,94 @@ test("a wall that cannot be moved by hand is an error and nothing changes", () =
   assert.throws(() => maze.open(0, 1), { name: "Error", message: /shiftOrigin/ });
   assert.throws(() => maze.close(0, 1), { name: "Error", message: /shiftOrigin/ });
   assert.deepEqual(maze.walls(), walls);
+});
+
+test("a maze that is drawn in part is filled and keeps what was drawn", () => {
+  const closed = new Uint8Array(54).fill(15);
+  const maze = Maze.square(SIZE.width, SIZE.height).fromWalls(closed);
+  maze.open(0, 1);
+  maze.fill(Uint32Array.of(2, 1), { seed: SEED });
+  assert.equal(reached(maze, maze.walls()).size, 54);
+  assert.ok(!(maze.walls()[0] & RIGHT));
+  assert.ok(maze.walls()[1] & RIGHT);
+});
+
+test("a maze that cannot be filled is an error and nothing changes", () => {
+  const maze = byHand();
+  const refused = [
+    [() => maze.fill(Uint32Array.of(0, 1, 2), { seed: 1 }), /pairs/],
+    [() => maze.fill(Uint32Array.of(0, 5), { seed: 1 }), /touch/],
+    [() => maze.fill(Uint32Array.of(0, 1), {}), /seed/],
+  ];
+  for (const [fill, message] of refused) {
+    assert.throws(fill, { name: "Error", message }, String(fill));
+  }
+  const alone = Maze.square(2, 1).fromWalls(Uint8Array.of(15, 15));
+  assert.throws(() => alone.fill(Uint32Array.of(0, 1), { seed: 1 }), { message: /cut off/ });
+  assert.deepEqual([...alone.walls()], [15, 15]);
+  assert.deepEqual(maze.walls(), ROOMS);
+});
+
+test("a flow field can lead to the nearest of several cells", () => {
+  const start = looped();
+  for (const maze of [start, start.dynamic()]) {
+    const targets = Uint32Array.of(0, 31, 53);
+    const field = maze.flowFieldToNearest(targets);
+    for (const cell of field.keys()) {
+      const steps = targets.map((target) => {
+        const path = follow(maze.flowField(target), cell);
+        return path.length;
+      });
+      assert.equal(follow(field, cell).length, Math.min(...steps));
+    }
+    const wrong = Uint32Array.of(0, 54);
+    assert.throws(() => maze.flowFieldToNearest(wrong), { message: /target/ });
+  }
+});
+
+test("the routes come one after the other and do not meet", () => {
+  const ring = Maze.square(2, 2).fromWalls(Uint8Array.of(9, 3, 12, 6));
+  assert.deepEqual([...ring.routes(0, 3)], [0, 1, 3, 0, 2, 3]);
+  assert.deepEqual([...byHand().routes(0, 3)], [0, 1, 2, 5, 4, 3]);
+  assert.equal(byHand().routes(0, 0).length, 0);
+  assert.throws(() => ring.routes(0, 4), { name: "Error", message: /cell/ });
+});
+
+test("the doors and the keys can be placed and checked", () => {
+  const maze = make("wilson", SEED);
+  const locks = maze.placeLocks(3, { seed: 7 });
+  assert.equal(locks.length, 9);
+  assert.deepEqual(maze.placeLocks(3, { seed: 7 }), locks);
+  assert.ok(maze.canBeSolvedWith(locks));
+  const lost = locks.map((cell, place) => (place === 2 ? maze.exit : cell));
+  assert.ok(!maze.canBeSolvedWith(lost));
+  assert.throws(() => maze.placeLocks(54, { seed: 7 }), { message: /door/ });
+  assert.throws(() => maze.placeLocks(-1, { seed: 7 }), { message: /count/ });
+  assert.throws(() => maze.canBeSolvedWith(Uint32Array.of(0, 1)), { message: /door/ });
+});
+
+test("a puzzle says where a person can be locked in", () => {
+  const maze = Maze.square(3, 1).fromWalls(Uint8Array.of(13, 5, 7));
+  const free = new Puzzle();
+  free.addLever(Uint32Array.of(1, 2));
+  assert.equal(free.findTrap(maze), undefined);
+  const puzzle = new Puzzle();
+  puzzle.addLever(Uint32Array.of(0, 1));
+  puzzle.addLever(Uint32Array.of(1, 2), { once: true });
+  const trap = puzzle.findTrap(maze);
+  assert.equal(trap.cell, 1);
+  assert.deepEqual(trap.pulls, Uint32Array.of(1, 1));
+});
+
+test("a puzzle that is wrong is an error", () => {
+  const maze = Maze.square(3, 1).fromWalls(Uint8Array.of(13, 5, 7));
+  const puzzle = new Puzzle();
+  assert.throws(() => puzzle.addLever(Uint32Array.of(1)), { message: /pairs/ });
+  assert.throws(() => puzzle.addLever(Uint32Array.of(0, 1), { once: 1 }), { message: /once/ });
+  assert.equal(puzzle.findTrap(maze), undefined);
+  puzzle.addLever(Uint32Array.of(0, 2));
+  assert.throws(() => puzzle.findTrap(maze), { name: "Error", message: /touch/ });
+  const large = new Puzzle();
+  for (let lever = 0; lever < 40; lever += 1) large.addLever(Uint32Array.of(0, 1));
+  assert.throws(() => large.findTrap(maze), { name: "Error", message: /states/ });
 });

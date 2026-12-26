@@ -38,6 +38,14 @@ pub(crate) fn percent(options: &JsValue, name: &str) -> Result<Percent, JsError>
         .ok_or_else(|| wrong(name, "a whole number from 0 to 100"))
 }
 
+pub(crate) fn flag(options: &JsValue, name: &str) -> Result<bool, JsError> {
+    let value = get(options, name);
+    if value.is_undefined() {
+        return Ok(false);
+    }
+    value.as_bool().ok_or_else(|| wrong(name, "true or false"))
+}
+
 pub(crate) fn cell(options: &JsValue, name: &str) -> Result<Option<CellId>, JsError> {
     let value = get(options, name);
     if value.is_undefined() {

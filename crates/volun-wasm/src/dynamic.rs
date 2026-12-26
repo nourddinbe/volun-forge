@@ -7,7 +7,7 @@ use volun_dynamic::{
 };
 use wasm_bindgen::prelude::*;
 
-use crate::{cell, flow, number, options, walls};
+use crate::{cell, flow, number, options, pairs, walls};
 
 const MAX_ANNOUNCED_TICKS: u64 = 10_000;
 const MAX_STEPS: u32 = 10_000;
@@ -187,12 +187,7 @@ impl DynamicMaze {
         walls: &[u32],
         #[wasm_bindgen(unchecked_param_type = "RuleOptions")] options: &JsValue,
     ) -> Result<(), JsError> {
-        let (pairs, rest) = walls.as_chunks::<2>();
-        if !rest.is_empty() {
-            return Err(JsError::new("the walls must be pairs of cells"));
-        }
-        let doors = Doors::new(pairs.iter().map(|&[a, b]| (CellId::new(a), CellId::new(b))));
-        self.add(options, Family::Looped, doors)
+        self.add(options, Family::Looped, Doors::new(pairs(walls)?))
     }
 
     /// Adds a rule that moves walls one by one around a cell that wanders.
@@ -319,6 +314,19 @@ impl DynamicMaze {
         #[wasm_bindgen(unchecked_param_type = "number")] target: &JsValue,
     ) -> Result<Vec<u32>, JsError> {
         flow::flow_field(self.maze.maze(), target)
+    }
+
+    /// Returns the way from every cell to the nearest of `targets`.
+    ///
+    /// It is as `flowField`, for a maze with several exits. A cell at the same
+    /// distance of two targets goes to the one that comes first.
+    ///
+    /// # Errors
+    ///
+    /// Throws an `Error` when a target is not a cell of the grid.
+    #[wasm_bindgen(js_name = flowFieldToNearest)]
+    pub fn flow_field_to_nearest(&self, targets: &[u32]) -> Result<Vec<u32>, JsError> {
+        flow::flow_field_to_nearest(self.maze.maze(), targets)
     }
 
     /// Returns the walls as they are now, in the same layout as `Maze.walls`.

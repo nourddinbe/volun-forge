@@ -15,6 +15,10 @@
 //! [`MazeBuilder::from_walls`] makes a maze that is drawn by hand, and
 //! [`Maze::open`] and [`Maze::close`] move its walls.
 //!
+//! [`MazeBuilder::from_walls`] can also have a part of a maze, which
+//! [`Maze::fill`] ends. [`Maze::place_locks`] adds doors with keys, and
+//! [`Puzzle`] checks that a person who moves the walls is never locked in.
+//!
 //! [`Maze::dynamic`] gives a maze that changes over time. It counts ticks, and
 //! the page decides how long a tick lasts.
 //!
@@ -29,13 +33,15 @@ mod dynamic;
 mod flow;
 mod number;
 mod options;
+mod puzzle;
 #[cfg(test)]
 mod testing;
 mod walls;
 
 pub use dynamic::DynamicMaze;
+pub use puzzle::{Puzzle, Trap};
 
-use volun_core::{Algorithm, CellId, Seed, ShareCode, SquareGrid};
+use volun_core::{Algorithm, CellId, Grid, Lock, Seed, ShareCode, SquareGrid};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -46,6 +52,12 @@ export interface GenerateOptions {
   seed: number | bigint;
   /** The percent of dead ends that become loops, from 0 to 100. Without it, 0. */
   braid?: number;
+}
+
+/** What decides a random choice. */
+export interface SeedOptions {
+  /** A whole number from 0, as the one of `GenerateOptions`. */
+  seed: number | bigint;
 }
 
 /** Where a path begins and ends, as places in the buffer of the walls. */
@@ -185,6 +197,110 @@ impl Maze {
         flow::flow_field(&self.maze, target)
     }
 
+    /// Returns the way from every cell to the nearest of `targets`.
+    ///
+    /// It is as `flowField`, for a maze with several exits. A cell at the same
+    /// distance of two targets goes to the one that comes first.
+    ///
+    /// # Errors
+    ///
+    /// Throws an `Error` when a target is not a cell of the grid.
+    #[wasm_bindgen(js_name = flowFieldToNearest)]
+    pub fn flow_field_to_nearest(&self, targets: &[u32]) -> Result<Vec<u32>, JsError> {
+        flow::flow_field_to_nearest(&self.maze, targets)
+    }
+
+    /// Opens passages at random until every cell can be reached.
+    ///
+    /// The passages that are open stay, and the new ones make no loop. The walls
+    /// of `fixed` are never opened. They are pairs of cells that touch, one after
+    /// the other: `[0, 1, 5, 6]` is the wall between 0 and 1 and the one between
+    /// 5 and 6.
+    ///
+    /// # Errors
+    ///
+    /// Throws an `Error` when a cell has no pair, when two cells do not touch,
+    /// when the seed is not a whole number of 64 bits, and when the fixed walls
+    /// cut a cell off. The maze does not change.
+    pub fn fill(
+        &mut self,
+        fixed: &[u32],
+        #[wasm_bindgen(unchecked_param_type = "SeedOptions")] options: &JsValue,
+    ) -> Result<(), JsError> {
+        let fixed: Vec<_> = pairs(fixed)?.collect();
+        let seed = Seed::new(options::whole(options, "seed")?);
+        self.maze.fill(&fixed, seed)?;
+        Ok(())
+    }
+
+    /// Returns as many routes between two cells as there can be that do not meet.
+    ///
+    /// The routes come one after the other in one buffer. Each one starts with
+    /// the cell `from` and ends with the cell `to`, and they share no other cell.
+    ///
+    /// # Errors
+    ///
+    /// Throws an `Error` when a cell is not in the grid.
+    pub fn routes(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] from: &JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] to: &JsValue,
+    ) -> Result<Vec<u32>, JsError> {
+        let (from, to) = (self.inside(from)?, self.inside(to)?);
+        let routes = self.maze.routes(from, to);
+        Ok(routes.iter().flatten().map(|cell| cell.value()).collect())
+    }
+
+    /// Chooses `count` doors on the way to the exit, each with its key.
+    ///
+    /// Each one is three numbers: the two cells of the door and the cell of its
+    /// key. They come in the order a person finds them, every key is needed, and
+    /// the maze can always be solved. The maze does not change.
+    ///
+    /// # Errors
+    ///
+    /// Throws an `Error` when the count or the seed is not a whole number, and
+    /// when the maze has fewer passages that can have a door.
+    #[wasm_bindgen(js_name = placeLocks)]
+    pub fn place_locks(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] count: &JsValue,
+        #[wasm_bindgen(unchecked_param_type = "SeedOptions")] options: &JsValue,
+    ) -> Result<Vec<u32>, JsError> {
+        let count = number::whole_32(count)
+            .ok_or_else(|| JsError::new("the count of doors must be a whole number from 0"))?;
+        let seed = Seed::new(options::whole(options, "seed")?);
+        let locks = self.maze.place_locks(count as usize, seed)?;
+        Ok(locks
+            .iter()
+            .flat_map(|lock| [lock.door().0, lock.door().1, lock.key()])
+            .map(CellId::value)
+            .collect())
+    }
+
+    /// Returns whether a person can reach the exit with these doors and keys.
+    ///
+    /// The locks are as the ones of `placeLocks`, and they can be placed by hand.
+    ///
+    /// # Errors
+    ///
+    /// Throws an `Error` when a lock does not have its three numbers.
+    #[wasm_bindgen(js_name = canBeSolvedWith)]
+    pub fn can_be_solved_with(&self, locks: &[u32]) -> Result<bool, JsError> {
+        let (locks, rest) = locks.as_chunks::<3>();
+        if !rest.is_empty() {
+            return Err(JsError::new(
+                "each lock must be the two cells of its door and the one of its key",
+            ));
+        }
+        let locks: Vec<_> = locks
+            .iter()
+            .map(|lock| lock.map(CellId::new))
+            .map(|[a, b, key]| Lock::new((a, b), key))
+            .collect();
+        Ok(self.maze.can_be_solved_with(&locks))
+    }
+
     /// Returns a maze that starts as this one and changes over time.
     ///
     /// This maze does not change with it. The seed decides the random choices of
@@ -199,6 +315,16 @@ impl Maze {
     ) -> Result<DynamicMaze, JsError> {
         let seed = options::seed(options, "seed")?;
         Ok(DynamicMaze::new(self.maze.clone(), seed))
+    }
+}
+
+impl Maze {
+    fn inside(&self, value: &JsValue) -> Result<CellId, JsError> {
+        let cell = cell(value)?;
+        if !self.maze.grid().contains(cell) {
+            return Err(JsError::new("the cell must be in the grid"));
+        }
+        Ok(cell)
     }
 }
 
@@ -253,6 +379,14 @@ impl MazeBuilder {
         }
         Ok(Maze { maze })
     }
+}
+
+fn pairs(cells: &[u32]) -> Result<impl Iterator<Item = (CellId, CellId)>, JsError> {
+    let (pairs, rest) = cells.as_chunks::<2>();
+    if !rest.is_empty() {
+        return Err(JsError::new("the walls must be pairs of cells"));
+    }
+    Ok(pairs.iter().map(|&[a, b]| (CellId::new(a), CellId::new(b))))
 }
 
 fn cell(value: &JsValue) -> Result<CellId, JsError> {
