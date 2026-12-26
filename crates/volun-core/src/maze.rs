@@ -32,6 +32,9 @@ pub enum MazeError {
     /// The walls that must stay closed leave a cell with no way to the others.
     #[error("a cell is cut off from the others")]
     CutOff,
+    /// The maze has fewer passages that can have a door than the ones asked for.
+    #[error("the maze has too few passages that can have a door")]
+    TooFewDoors,
 }
 
 /// A maze: a grid and the passages that are open between its cells.
