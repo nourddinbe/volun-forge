@@ -23,6 +23,7 @@
 //! ```
 
 mod dynamic;
+mod flow;
 mod number;
 mod options;
 #[cfg(test)]
@@ -115,6 +116,30 @@ impl Maze {
     #[must_use]
     pub fn walls(&self) -> Vec<u8> {
         walls::walls(&self.maze)
+    }
+
+    /// Returns how hard the maze is, from 0 to 100.
+    #[wasm_bindgen(getter)]
+    #[must_use]
+    pub fn difficulty(&self) -> Option<u8> {
+        self.maze.metrics().difficulty()
+    }
+
+    /// Returns the way to `target` from every cell, in one buffer.
+    ///
+    /// The value of each cell is the next cell on the shortest way. The target,
+    /// and a cell that has no way to it, have their own place. Many walkers can
+    /// use the same buffer.
+    ///
+    /// # Errors
+    ///
+    /// Throws an `Error` when the target is not a cell of the grid.
+    #[wasm_bindgen(js_name = flowField)]
+    pub fn flow_field(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] target: &JsValue,
+    ) -> Result<Vec<u32>, JsError> {
+        flow::flow_field(&self.maze, target)
     }
 
     /// Returns a maze that starts as this one and changes over time.

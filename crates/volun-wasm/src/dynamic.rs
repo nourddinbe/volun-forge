@@ -7,7 +7,7 @@ use volun_dynamic::{
 };
 use wasm_bindgen::prelude::*;
 
-use crate::{number, options, walls};
+use crate::{flow, number, options, walls};
 
 const MAX_ANNOUNCED_TICKS: u64 = 10_000;
 const MAX_STEPS: u32 = 10_000;
@@ -257,6 +257,22 @@ impl DynamicMaze {
     )]
     pub fn now(&self) -> f64 {
         self.maze.now().value() as f64
+    }
+
+    /// Returns the way to `target` from every cell, as `Maze.flowField` does.
+    ///
+    /// It is the way through the walls as they are now, so ask for it again
+    /// when they change.
+    ///
+    /// # Errors
+    ///
+    /// Throws an `Error` when the target is not a cell of the grid.
+    #[wasm_bindgen(js_name = flowField)]
+    pub fn flow_field(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "number")] target: &JsValue,
+    ) -> Result<Vec<u32>, JsError> {
+        flow::flow_field(self.maze.maze(), target)
     }
 
     /// Returns the walls as they are now, in the same layout as `Maze.walls`.
