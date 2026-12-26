@@ -41,6 +41,7 @@ pub mod generators;
 mod grid;
 mod grids;
 mod limits;
+mod locks;
 mod maze;
 mod metrics;
 mod percent;
@@ -65,6 +66,7 @@ pub use grids::{
     TriangularGrid,
 };
 pub use limits::Limits;
+pub use locks::Lock;
 pub use maze::{Maze, MazeError, Walk};
 pub use metrics::Metrics;
 pub use percent::Percent;
