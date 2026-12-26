@@ -29,6 +29,9 @@ pub enum MazeError {
     /// The maze is not perfect: it is not a spanning tree.
     #[error("the maze is not perfect")]
     NotPerfect,
+    /// The walls that must stay closed leave a cell with no way to the others.
+    #[error("a cell is cut off from the others")]
+    CutOff,
 }
 
 /// A maze: a grid and the passages that are open between its cells.
