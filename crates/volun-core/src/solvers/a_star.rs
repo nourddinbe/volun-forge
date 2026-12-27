@@ -158,7 +158,7 @@ impl<G: Grid, H: Heuristic<G>> Solver<G> for AStar<H> {
                         visited.push(next);
                     }
                     let left = guess(next);
-                    open.push(Reverse((taken + left, left, next)));
+                    open.push(Reverse((taken.saturating_add(left), left, next)));
                 }
             }
         }
@@ -212,6 +212,21 @@ mod tests {
         assert_eq!(guided.path().map(<[CellId]>::len), Some(30));
         assert_eq!(blind.path().map(<[CellId]>::len), Some(30));
         assert_eq!((guided.visited().len(), blind.visited().len()), (89, 1020));
+        Ok(())
+    }
+
+    #[test]
+    fn a_guess_of_any_size_does_not_overflow() -> Result<(), Box<dyn std::error::Error>> {
+        struct Far;
+
+        impl<G: Grid> Heuristic<G> for Far {
+            fn estimate(&self, _: &G, _: CellId, _: CellId) -> u32 {
+                u32::MAX
+            }
+        }
+
+        let found = AStar::new(Far).solve(&reference_maze()?, id(0), id(11));
+        assert!(found.path().is_some());
         Ok(())
     }
 

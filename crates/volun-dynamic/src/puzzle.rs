@@ -142,9 +142,9 @@ impl Puzzle {
 }
 
 fn count_states(cells: usize, levers: usize, max: u32) -> Option<usize> {
-    let pulled = 1_usize.checked_shl(u32::try_from(levers).ok()?)?;
-    let count = cells.checked_mul(pulled)?;
-    (u32::try_from(count).ok()? <= max).then_some(count)
+    let pulled = 1_u32.checked_shl(u32::try_from(levers).ok()?)?;
+    let count = u32::try_from(cells).ok()?.checked_mul(pulled)?;
+    (count <= max).then_some(count as usize)
 }
 
 struct Reached {
@@ -353,6 +353,27 @@ mod tests {
                 .with_limits(limits(u32::MAX))
                 .find_trap(&maze);
             assert_eq!(found, too_many(u32::MAX));
+        }
+    }
+
+    #[test]
+    fn many_levers_on_a_grid_with_no_cells_are_an_error() {
+        struct Empty;
+
+        impl Grid for Empty {
+            fn cell_count(&self) -> usize {
+                0
+            }
+
+            fn neighbors(&self, _: CellId) -> impl Iterator<Item = CellId> {
+                std::iter::empty()
+            }
+        }
+
+        let max = Limits::DEFAULT_MAX_STATES;
+        for levers in [32, 63, 64] {
+            let found = Puzzle::new(vec![lever(&[]); levers]).find_trap(&Maze::new(Empty));
+            assert_eq!(found, Err(PuzzleError::TooManyStates { max }));
         }
     }
 
