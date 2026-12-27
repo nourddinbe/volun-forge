@@ -1,4 +1,3 @@
-use crate::generators::pick;
 use crate::{CellId, Grid, Maze, MazeError, Percent, Rng, Seed, Step};
 
 impl<G: Grid> Maze<G> {
@@ -51,9 +50,9 @@ impl<G: Grid> Maze<G> {
             };
             let dead = || closed().filter(|other| self.passages(*other).count() == 1);
             let chosen = if dead().next().is_some() {
-                pick(dead, &mut rng)
+                rng.pick(dead)
             } else {
-                pick(closed, &mut rng)
+                rng.pick(closed)
             };
             if let Some(other) = chosen {
                 let step = Step::Open(cell, other);

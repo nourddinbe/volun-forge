@@ -7,7 +7,7 @@ pub(crate) const MARK_RADIUS: f64 = 0.2;
 
 #[cfg_attr(
     not(all(feature = "svg", feature = "png")),
-    allow(
+    expect(
         dead_code,
         reason = "each field is read by only one of the two features"
     )

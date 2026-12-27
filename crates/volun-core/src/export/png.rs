@@ -168,7 +168,7 @@ impl Layout {
     }
 }
 
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "the value is checked to be between 0 and the biggest u32 first"
@@ -231,7 +231,7 @@ mod tests {
         })
     }
 
-    #[allow(
+    #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "the middle of a wall of the test mazes is a small positive number"

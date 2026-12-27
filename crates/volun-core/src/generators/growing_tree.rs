@@ -1,7 +1,7 @@
 use crate::cell_set::CellSet;
 use crate::{CellId, Generator, Grid, Rng, Step};
 
-use super::{neighbors_inside, pick, random_cell};
+use super::{neighbors_inside, random_cell};
 
 /// Which cell of the active list the generator grows from.
 ///
@@ -141,7 +141,7 @@ impl<G: Grid> Generator<G> for GrowingTree {
             loop {
                 let cell = selection.pick(&mut active, &mut rng)?;
                 let free = || neighbors_inside(grid, cell).filter(|other| !seen.contains(*other));
-                if let Some(next) = pick(free, &mut rng) {
+                if let Some(next) = rng.pick(free) {
                     seen.insert(next);
                     active.push(next);
                     return Some(Step::Open(cell, next));

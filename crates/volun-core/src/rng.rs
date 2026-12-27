@@ -103,6 +103,12 @@ impl Rng {
         }
     }
 
+    // It takes one number of the generator, whatever the length is.
+    pub(crate) fn pick<I: Iterator>(&mut self, make: impl Fn() -> I) -> Option<I::Item> {
+        let index = self.index(make().count())?;
+        make().nth(index)
+    }
+
     fn below(&mut self, bound: u64) -> u64 {
         let lowest_fair = bound.wrapping_neg() % bound;
         loop {
@@ -258,5 +264,20 @@ mod tests {
         let mut one: Vec<u32> = vec![9];
         rng(1).shuffle(&mut one);
         assert_eq!(one, [9]);
+    }
+
+    #[test]
+    fn picks_the_item_of_the_reference_index() {
+        let mut rng = Rng::new(Seed::new(7));
+        let picked: Vec<_> = (0..6).map(|_| rng.pick(|| 10..20)).collect();
+        assert_eq!(
+            picked,
+            [Some(17), Some(14), Some(16), Some(13), Some(14), Some(15)]
+        );
+    }
+
+    #[test]
+    fn picks_nothing_from_nothing() {
+        assert_eq!(Rng::new(Seed::new(1)).pick(|| 0..0), None);
     }
 }

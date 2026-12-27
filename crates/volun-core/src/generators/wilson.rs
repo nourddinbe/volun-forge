@@ -1,7 +1,7 @@
 use crate::cell_set::CellSet;
 use crate::{CellId, Generator, Grid, Rng, Step};
 
-use super::{neighbors_inside, pick, random_cell};
+use super::{neighbors_inside, random_cell};
 
 /// Wilson's algorithm: random walks that erase their own loops.
 ///
@@ -63,7 +63,7 @@ impl<G: Grid> Generator<G> for Wilson {
                 }
                 let mut cell = start;
                 while !in_maze.contains(cell) {
-                    let to = pick(|| neighbors_inside(grid, cell), &mut rng)?;
+                    let to = rng.pick(|| neighbors_inside(grid, cell))?;
                     exits[cell.index()] = Some(to);
                     cell = to;
                 }

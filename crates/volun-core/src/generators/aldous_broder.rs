@@ -1,7 +1,7 @@
 use crate::cell_set::CellSet;
 use crate::{Generator, Grid, Rng, Step};
 
-use super::{neighbors_inside, pick, random_cell};
+use super::{neighbors_inside, random_cell};
 
 /// The Aldous-Broder algorithm: a random walk over the whole grid.
 ///
@@ -44,7 +44,7 @@ impl<G: Grid> Generator<G> for AldousBroder {
         std::iter::from_fn(move || {
             while remaining > 0 {
                 let from = at?;
-                let to = pick(|| neighbors_inside(grid, from), &mut rng)?;
+                let to = rng.pick(|| neighbors_inside(grid, from))?;
                 at = Some(to);
                 if seen.insert(to) {
                     remaining -= 1;

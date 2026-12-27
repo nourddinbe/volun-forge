@@ -1,7 +1,6 @@
 use std::f64::consts::TAU;
 
-use crate::Segment;
-use crate::{CellId, Grid, GridError, Limits, Point, Shape};
+use crate::{CellId, Grid, GridError, Limits, Point, Segment, Shape};
 
 const CELLS_IN_THE_FIRST_RING: u64 = 6;
 

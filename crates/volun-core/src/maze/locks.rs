@@ -1,7 +1,6 @@
 use std::collections::VecDeque;
 
 use crate::cell_set::CellSet;
-use crate::generators::pick;
 use crate::solvers::BreadthFirst;
 use crate::{CellId, Grid, Maze, MazeError, Rng, Seed};
 
@@ -139,7 +138,8 @@ impl<G: Grid> Maze<G> {
     fn place_key(&self, room: &[CellId], rng: &mut Rng) -> Option<CellId> {
         let is_hidden = |cell: &CellId| *cell != self.entry() && self.passages(*cell).count() == 1;
         let hidden = || room.iter().copied().filter(is_hidden);
-        pick(hidden, rng).or_else(|| pick(|| room.iter().copied(), rng))
+        rng.pick(hidden)
+            .or_else(|| rng.pick(|| room.iter().copied()))
     }
 
     fn doors(&self) -> (Vec<Door>, Vec<CellId>) {

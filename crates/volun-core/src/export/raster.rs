@@ -58,7 +58,7 @@ impl Canvas {
     }
 }
 
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "the values are cut to the size of the canvas first, so they fit in a u32"
@@ -70,7 +70,7 @@ fn span(low: f64, high: f64, size: u32) -> std::ops::Range<u32> {
     start..end
 }
 
-#[allow(
+#[expect(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "the value is between 0 and 255 after it is cut"
