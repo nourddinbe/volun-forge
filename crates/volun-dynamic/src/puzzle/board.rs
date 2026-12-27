@@ -12,6 +12,7 @@ struct Side {
     next: CellId,
     is_open: bool,
     levers: u32,
+    handles: u32,
 }
 
 impl Side {
@@ -24,6 +25,15 @@ impl Side {
 struct Room {
     sides: Vec<Side>,
     levers: u32,
+}
+
+impl Room {
+    fn in_reach(&self, pulled: u32) -> u32 {
+        self.sides
+            .iter()
+            .filter(|side| !side.is_open(pulled))
+            .fold(self.levers, |levers, side| levers | side.handles)
+    }
 }
 
 pub(crate) struct Board {
@@ -42,8 +52,16 @@ impl Board {
                 once |= bit;
             }
             for &(a, b) in lever.doors().walls() {
-                link(&mut rooms, a, b, bit)?;
-                link(&mut rooms, b, a, bit)?;
+                for (from, to) in [(a, b), (b, a)] {
+                    side_of(&mut rooms, from, to)?.levers |= bit;
+                    if lever.handle().is_none() {
+                        rooms[from.index()].levers |= bit;
+                    }
+                }
+            }
+            if let Some((a, b)) = lever.handle() {
+                side_of(&mut rooms, a, b)?.handles |= bit;
+                side_of(&mut rooms, b, a)?.handles |= bit;
             }
         }
         Ok(Self {
@@ -66,15 +84,15 @@ impl Board {
     }
 
     pub(crate) fn after(&self, state: State) -> impl Iterator<Item = State> {
-        let pulls = self.pulls(state, self.once & !state.pulled);
+        let allowed = self.in_reach(state) & !(self.once & state.pulled);
         self.walks(state)
-            .chain(pulls)
+            .chain(turned(state, allowed))
             .filter(move |_| !self.is_exit(state))
     }
 
     pub(crate) fn before(&self, state: State) -> impl Iterator<Item = State> {
         self.walks(state)
-            .chain(self.pulls(state, self.once & state.pulled))
+            .chain(self.pulls_to(state))
             .filter(|before| !self.is_exit(*before))
     }
 
@@ -89,16 +107,25 @@ impl Board {
             })
     }
 
-    fn pulls(&self, state: State, once: u32) -> impl Iterator<Item = State> {
-        let allowed = self.rooms[state.cell.index()].levers & (!self.once | once);
-        (0..u32::BITS)
-            .map(|place| 1 << place)
-            .filter(move |bit| allowed & bit != 0)
-            .map(move |bit| State {
-                pulled: state.pulled ^ bit,
-                ..state
-            })
+    fn in_reach(&self, state: State) -> u32 {
+        self.rooms[state.cell.index()].in_reach(state.pulled)
     }
+
+    fn pulls_to(&self, state: State) -> impl Iterator<Item = State> {
+        let allowed = !self.once | state.pulled;
+        turned(state, allowed)
+            .filter(move |before| self.in_reach(*before) & (before.pulled ^ state.pulled) != 0)
+    }
+}
+
+fn turned(state: State, levers: u32) -> impl Iterator<Item = State> {
+    (0..u32::BITS)
+        .map(|place| 1 << place)
+        .filter(move |bit| levers & bit != 0)
+        .map(move |bit| State {
+            pulled: state.pulled ^ bit,
+            ..state
+        })
 }
 
 fn rooms<G: Grid>(maze: &Maze<G>) -> Vec<Room> {
@@ -108,6 +135,7 @@ fn rooms<G: Grid>(maze: &Maze<G>) -> Vec<Room> {
         next,
         is_open: maze.is_open(cell, next),
         levers: 0,
+        handles: 0,
     };
     grid.cells()
         .map(|cell| Room {
@@ -121,14 +149,9 @@ fn rooms<G: Grid>(maze: &Maze<G>) -> Vec<Room> {
         .collect()
 }
 
-fn link(rooms: &mut [Room], from: CellId, to: CellId, lever: u32) -> Result<(), MazeError> {
-    let room = rooms.get_mut(from.index()).ok_or(MazeError::NotNeighbors)?;
-    let side = room
-        .sides
-        .iter_mut()
-        .find(|side| side.next == to)
-        .ok_or(MazeError::NotNeighbors)?;
-    side.levers |= lever;
-    room.levers |= lever;
-    Ok(())
+fn side_of(rooms: &mut [Room], from: CellId, to: CellId) -> Result<&mut Side, MazeError> {
+    rooms
+        .get_mut(from.index())
+        .and_then(|room| room.sides.iter_mut().find(|side| side.next == to))
+        .ok_or(MazeError::NotNeighbors)
 }

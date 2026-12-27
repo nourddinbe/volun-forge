@@ -10,13 +10,18 @@ const LEVER_OPTIONS: &str = r"
 export interface LeverOptions {
   /** Whether they stay as the first pull leaves them. Without it, false. */
   once?: boolean;
+  /**
+   * The two cells of the wall that a person pushes, from one of its sides and
+   * only while it is closed. Without it, they pull from any wall of the lever.
+   */
+  handle?: Uint32Array | [number, number];
 }
 ";
 
 /// Walls that a person moves, to check that nobody is locked in.
 ///
 /// Each lever has the walls that move together. A person pulls it from a cell
-/// that touches one of them.
+/// that touches one of them, or only from its handle.
 #[wasm_bindgen]
 #[derive(Debug, Default)]
 pub struct Puzzle {
@@ -56,6 +61,10 @@ impl Puzzle {
         #[wasm_bindgen(unchecked_optional_param_type = "LeverOptions")] options: &JsValue,
     ) -> Result<(), JsError> {
         let lever = Lever::new(Doors::new(pairs(walls)?));
+        let lever = match options::wall(options, "handle")? {
+            Some((a, b)) => lever.with_handle(a, b),
+            None => lever,
+        };
         let is_once = options::flag(options, "once")?;
         self.levers.push(if is_once { lever.once() } else { lever });
         Ok(())
