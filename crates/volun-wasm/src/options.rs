@@ -3,6 +3,31 @@ use wasm_bindgen::prelude::*;
 
 use crate::number;
 
+#[wasm_bindgen(typescript_custom_section)]
+const GENERATE_OPTIONS: &str = r"
+/** What decides the maze, besides its size and its algorithm. */
+export interface GenerateOptions {
+  /** A whole number from 0. Above `Number.MAX_SAFE_INTEGER` it must be a bigint. */
+  seed: number | bigint;
+  /** The percent of dead ends that become loops, from 0 to 100. Without it, 0. */
+  braid?: number;
+}
+
+/** What decides a random choice. */
+export interface SeedOptions {
+  /** A whole number from 0, as the one of `GenerateOptions`. */
+  seed: number | bigint;
+}
+
+/** Where a path begins and ends, as places in the buffer of the walls. */
+export interface WallsOptions {
+  /** Without it, the first cell. */
+  entry?: number;
+  /** Without it, the last cell. */
+  exit?: number;
+}
+";
+
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_namespace = Reflect, js_name = get, catch)]

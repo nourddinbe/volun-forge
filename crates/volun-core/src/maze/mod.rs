@@ -1,3 +1,18 @@
+//! The maze, how to make one and what to ask it.
+
+mod braid;
+mod builder;
+mod fill;
+mod locks;
+mod metrics;
+mod routes;
+mod target;
+
+pub use builder::{MazeBuilder, NotSet};
+pub use locks::Lock;
+pub use metrics::Metrics;
+pub use target::Target;
+
 use std::collections::VecDeque;
 
 use crate::cell_set::CellSet;
