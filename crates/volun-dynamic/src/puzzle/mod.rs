@@ -75,7 +75,7 @@ impl Trap {
 /// A person starts at the entry, walks through the open passages and pulls the
 /// levers they can touch, in any order. The puzzle ends at the exit. When every
 /// lever can be pulled again a pull can always be undone, so only the ones
-/// that work once can lock a person in.
+/// that work once or have a handle can lock a person in.
 ///
 /// ```
 /// use volun_core::{CellId, Maze, SquareGrid};
@@ -255,14 +255,17 @@ mod tests {
         Some((trap.cell().value(), pulls.collect()))
     }
 
-    fn touches(lever: &Lever, cell: CellId) -> bool {
-        let mut walls = lever.doors().walls().iter();
-        walls.any(|&(a, b)| a == cell || b == cell)
+    fn is_in_reach(lever: &Lever, maze: &Maze<SquareGrid>, cell: CellId) -> bool {
+        let touches = |(a, b)| a == cell || b == cell;
+        match lever.handle() {
+            Some((a, b)) => touches((a, b)) && !maze.is_open(a, b),
+            None => lever.doors().walls().iter().copied().any(touches),
+        }
     }
 
     fn pull(played: &Played, levers: &[Lever], lever: usize) -> Option<Played> {
         let (mut maze, cell, mut pulled) = played.clone();
-        if !touches(&levers[lever], cell) || (levers[lever].is_once() && pulled[lever]) {
+        if !is_in_reach(&levers[lever], &maze, cell) || (levers[lever].is_once() && pulled[lever]) {
             return None;
         }
         let mut doors = levers[lever].doors().clone();
@@ -327,6 +330,44 @@ mod tests {
     }
 
     #[test]
+    fn a_handle_that_sinks_can_lock_a_person_in() {
+        let maze = open_maze(3, 2, &[(0, 3), (3, 4), (4, 5)]);
+        let pair = lever(&[(0, 1), (4, 5)]);
+        assert_eq!(trap(&maze, std::slice::from_ref(&pair)), None);
+        let pushed = pair.with_handle(id(0), id(1));
+        assert_eq!(trap(&maze, &[pushed]), Some((0, vec![(0, 0)])));
+    }
+
+    #[test]
+    fn a_pair_that_is_pushed_from_both_walls_never_locks_a_person_in() {
+        let maze = open_maze(3, 1, &[(1, 2)]);
+        let pair = lever(&[(0, 1), (1, 2)]);
+        let levers = [
+            pair.clone().with_handle(id(0), id(1)),
+            pair.with_handle(id(1), id(2)),
+        ];
+        assert_eq!(trap(&maze, &levers), None);
+    }
+
+    #[test]
+    fn a_wall_can_open_alone_or_close_several() {
+        let maze = open_maze(3, 2, &[(0, 3), (3, 4), (4, 5), (1, 2)]);
+        let pushed = |walls| lever(walls).with_handle(id(0), id(1));
+        assert_eq!(trap(&maze, &[pushed(&[(0, 1)])]), None);
+        let closes_three = pushed(&[(0, 1), (3, 4), (4, 5), (1, 2)]);
+        assert_eq!(trap(&maze, &[closes_three]), Some((0, vec![(0, 0)])));
+    }
+
+    #[test]
+    fn a_handle_can_be_a_wall_that_does_not_move() {
+        let maze = open_maze(3, 1, &[(0, 1)]);
+        let far = lever(&[(1, 2)]).with_handle(id(1), id(2));
+        assert_eq!(trap(&maze, &[far]), None);
+        let near = lever(&[(1, 2)]).with_handle(id(0), id(1));
+        assert_eq!(trap(&maze, &[near]), Some((0, Vec::new())));
+    }
+
+    #[test]
     fn the_puzzle_ends_at_the_exit() {
         let maze = open_maze(2, 1, &[(0, 1)]);
         let mut ended = maze.clone();
@@ -341,6 +382,9 @@ mod tests {
         let maze = open_maze(3, 1, &[]);
         for walls in [(0, 2), (0, 9), (8, 9)] {
             let found = Puzzle::new([lever(&[walls])]).find_trap(&maze);
+            assert_eq!(found, Err(PuzzleError::Maze(MazeError::NotNeighbors)));
+            let handle = lever(&[(0, 1)]).with_handle(id(walls.0), id(walls.1));
+            let found = Puzzle::new([handle]).find_trap(&maze);
             assert_eq!(found, Err(PuzzleError::Maze(MazeError::NotNeighbors)));
         }
     }
@@ -387,7 +431,10 @@ mod tests {
         #[test]
         fn the_check_agrees_with_a_search_by_brute_force(
             open in proptest::collection::vec(any::<bool>(), 12),
-            picks in proptest::collection::vec((0usize..12, 0usize..12, any::<bool>()), 0..4),
+            picks in proptest::collection::vec(
+                (0usize..12, 0usize..12, any::<bool>(), proptest::option::of(0usize..12)),
+                0..4,
+            ),
         ) {
             let mut maze = open_maze(3, 3, &[]);
             let edges: Vec<_> = maze.grid().edges().collect();
@@ -396,8 +443,14 @@ mod tests {
             }
             let levers: Vec<_> = picks
                 .iter()
-                .map(|&(a, b, once)| (Lever::new(Doors::new([edges[a], edges[b]])), once))
-                .map(|(lever, once)| if once { lever.once() } else { lever })
+                .map(|&(a, b, once, handle)| {
+                    let lever = Lever::new(Doors::new([edges[a], edges[b]]));
+                    let lever = if once { lever.once() } else { lever };
+                    match handle.map(|handle| edges[handle]) {
+                        Some((a, b)) => lever.with_handle(a, b),
+                        None => lever,
+                    }
+                })
                 .collect();
             let start = (maze.clone(), maze.entry(), vec![false; levers.len()]);
             let reached = all_reached(start.clone(), &levers);

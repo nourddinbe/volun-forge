@@ -505,11 +505,26 @@ test("a puzzle says where a person can be locked in", () => {
   assert.deepEqual(trap.pulls, Uint32Array.of(1, 1));
 });
 
+test("a wall that is pushed can lock a person in when it sinks", () => {
+  const maze = Maze.square(3, 1).fromWalls(Uint8Array.of(15, 13, 7));
+  const pair = Uint32Array.of(0, 1, 1, 2);
+  const free = new Puzzle();
+  free.addLever(pair);
+  assert.equal(free.findTrap(maze), undefined);
+  const pushed = new Puzzle();
+  pushed.addLever(pair, { handle: [0, 1] });
+  assert.equal(pushed.findTrap(maze).cell, 0);
+  pushed.addLever(pair, { handle: Uint32Array.of(1, 2) });
+  assert.equal(pushed.findTrap(maze), undefined);
+});
+
 test("a puzzle that is wrong is an error", () => {
   const maze = Maze.square(3, 1).fromWalls(Uint8Array.of(13, 5, 7));
   const puzzle = new Puzzle();
   assert.throws(() => puzzle.addLever(Uint32Array.of(1)), { message: /pairs/ });
   assert.throws(() => puzzle.addLever(Uint32Array.of(0, 1), { once: 1 }), { message: /once/ });
+  for (const handle of [[0], [0, 1, 2], [0, -1], 3, "01"])
+    assert.throws(() => puzzle.addLever(Uint32Array.of(0, 1), { handle }), { message: /handle/ });
   assert.equal(puzzle.findTrap(maze), undefined);
   puzzle.addLever(Uint32Array.of(0, 2));
   assert.throws(() => puzzle.findTrap(maze), { name: "Error", message: /touch/ });

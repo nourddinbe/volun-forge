@@ -81,6 +81,20 @@ pub(crate) fn cell(options: &JsValue, name: &str) -> Result<Option<CellId>, JsEr
         .ok_or_else(|| wrong(name, "the place of a cell in the buffer of the walls"))
 }
 
+pub(crate) fn wall(options: &JsValue, name: &str) -> Result<Option<(CellId, CellId)>, JsError> {
+    let value = get(options, name);
+    if value.is_undefined() {
+        return Ok(None);
+    }
+    let cell = |place| number::cell(&get(&value, place));
+    let is_pair = get(&value, "length").as_f64() == Some(2.0);
+    cell("0")
+        .zip(cell("1"))
+        .filter(|_| is_pair)
+        .map(Some)
+        .ok_or_else(|| wrong(name, "the two cells of a wall"))
+}
+
 pub(crate) fn choice<T: Copy>(
     options: &JsValue,
     name: &str,
