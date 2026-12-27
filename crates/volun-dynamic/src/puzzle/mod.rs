@@ -1,7 +1,13 @@
+//! Walls that a person moves, and the check that they never lock them in.
+
+mod board;
+mod lever;
+
+pub use lever::Lever;
+
 use volun_core::{CellId, Grid, Limits, Maze, MazeError};
 
-use crate::Lever;
-use crate::puzzle_board::{Board, State};
+use board::{Board, State};
 
 const NOT_SEEN: u32 = u32::MAX;
 

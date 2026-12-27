@@ -7,7 +7,8 @@ use volun_dynamic::{
 };
 use wasm_bindgen::prelude::*;
 
-use crate::{cell, flow, number, options, pairs, walls};
+use crate::arguments::{cell, pairs};
+use crate::{flow, number, options, walls};
 
 const MAX_ANNOUNCED_TICKS: u64 = 10_000;
 const MAX_STEPS: u32 = 10_000;

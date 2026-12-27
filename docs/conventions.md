@@ -41,12 +41,20 @@ Each template in `.github` follows a known standard.
 
 ## Layout of `volun-core`
 
-- The root has the essential: the maze and its builder, the cells, the traits `Grid`, `Generator` and `Solver`, the random numbers, the limits and the share code.
+- The root has the essential: the cells, the traits `Grid`, `Generator` and `Solver`, the random numbers and the limits.
+- `maze/` has the maze, its builder and what can be asked or changed in one maze, such as the braid, the locks and the routes.
+- `share_code/` has the share code: its algorithms, how it is read and how it makes a maze.
 - `grids/` has the shapes of grid, and `Shape`, which says how to draw them. A new grid is a new file there.
 - `generators/` and `solvers/` have one file for each algorithm.
 - `export/` has the drawing and the formats: text, SVG, PNG and JSON. A new format is a new file there.
 - `lib.rs` re-exports everything that is public, so moving a file does not change a path of the API.
 - `testing/` has the helpers of the tests. It only exists for the unit tests.
+
+## Layout of `volun-dynamic`
+
+- The root has the maze that changes, the time, the events and the traits `Mutation` and `Guarantee`.
+- `mutations/` and `guarantees/` have one file for each one. A new one is a new file there.
+- `puzzle/` has the levers and the check that they never lock a person in.
 
 ## Documentation of the API
 

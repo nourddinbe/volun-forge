@@ -1,7 +1,8 @@
 use volun_dynamic::{Doors, Lever};
 use wasm_bindgen::prelude::*;
 
-use crate::{Maze, options, pairs};
+use crate::arguments::pairs;
+use crate::{Maze, options};
 
 #[wasm_bindgen(typescript_custom_section)]
 const LEVER_OPTIONS: &str = r"

@@ -30,33 +30,25 @@
 //! - `svg`: draws a maze as SVG, on any grid that is a [`Shape`].
 //! - `png`: draws a maze as a PNG image, on any grid that is a [`Shape`].
 
-mod braid;
-mod builder;
 mod cell;
 mod cell_set;
 pub mod export;
-mod fill;
 mod flood;
 mod generator;
 pub mod generators;
 mod grid;
 mod grids;
 mod limits;
-mod locks;
 mod maze;
-mod metrics;
 mod percent;
 mod rng;
-mod routes;
 mod share_code;
 mod solver;
 pub mod solvers;
-mod target;
 #[cfg(test)]
 mod testing;
 mod union_find;
 
-pub use builder::{MazeBuilder, NotSet};
 pub use cell::CellId;
 #[cfg(feature = "png")]
 pub use export::PngError;
@@ -67,11 +59,8 @@ pub use grids::{
     ToroidalGrid, TriangularGrid,
 };
 pub use limits::Limits;
-pub use locks::Lock;
-pub use maze::{Maze, MazeError, Walk};
-pub use metrics::Metrics;
+pub use maze::{Lock, Maze, MazeBuilder, MazeError, Metrics, NotSet, Target, Walk};
 pub use percent::Percent;
 pub use rng::{Rng, Seed};
 pub use share_code::{Algorithm, CodeGrid, ShareCode, ShareCodeError};
 pub use solver::{Solution, Solver};
-pub use target::Target;

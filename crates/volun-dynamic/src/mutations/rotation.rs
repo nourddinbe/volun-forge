@@ -1,6 +1,6 @@
 use volun_core::{Maze, MazeError, Rng, SquareGrid};
 
-use crate::permutation::{Edge, permute};
+use super::permutation::{Edge, permute};
 use crate::{Event, Mutation};
 
 /// The direction of a turn.
