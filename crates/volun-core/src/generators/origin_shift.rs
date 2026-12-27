@@ -1,7 +1,7 @@
 use crate::flood::flood;
 use crate::{CellId, Generator, Grid, Maze, MazeError, Rng, Step};
 
-use super::{neighbors_inside, pick};
+use super::neighbors_inside;
 
 // From about this many steps for each cell the dead ends match a uniform tree.
 const DEFAULT_STEPS_PER_CELL: u32 = 30;
@@ -145,7 +145,7 @@ impl OriginTree {
     /// It returns `None` when the origin has no neighbor.
     pub fn shift<G: Grid>(&mut self, grid: &G, rng: &mut Rng) -> Option<Shifted> {
         let from = self.origin;
-        let to = pick(|| neighbors_inside(grid, from), rng)?;
+        let to = rng.pick(|| neighbors_inside(grid, from))?;
         let old = self.parents.get_mut(to.index())?.take();
         *self.parents.get_mut(from.index())? = Some(to);
         self.origin = to;

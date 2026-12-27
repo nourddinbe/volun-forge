@@ -1,5 +1,4 @@
-use crate::Segment;
-use crate::{CellId, Grid, GridError, Limits, Point, Shape, SquareGrid};
+use crate::{CellId, Grid, GridError, Limits, Point, Segment, Shape, SquareGrid};
 
 const SIDES: usize = 6;
 

@@ -4,7 +4,7 @@ use std::collections::BinaryHeap;
 use crate::cell_set::CellSet;
 use crate::{CellId, Generator, Grid, Rng, Step};
 
-use super::{neighbors_inside, pick, random_cell};
+use super::{neighbors_inside, random_cell};
 
 /// The hunt and kill algorithm: a walk that hunts for a new start when stuck.
 ///
@@ -43,7 +43,7 @@ impl<G: Grid> Generator<G> for HuntAndKill {
         std::iter::from_fn(move || {
             if let Some(cell) = at {
                 let unseen = || neighbors_inside(grid, cell).filter(|other| !border.seen(*other));
-                if let Some(next) = pick(unseen, &mut rng) {
+                if let Some(next) = rng.pick(unseen) {
                     border.reach(grid, next);
                     at = Some(next);
                     return Some(Step::Open(cell, next));
@@ -92,7 +92,7 @@ impl Border {
                 continue;
             }
             let seen_neighbors = || neighbors_inside(grid, cell).filter(|other| self.seen(*other));
-            if let Some(from) = pick(seen_neighbors, rng) {
+            if let Some(from) = rng.pick(seen_neighbors) {
                 return Some((from, cell));
             }
         }

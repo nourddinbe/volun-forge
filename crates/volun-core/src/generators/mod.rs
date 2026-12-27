@@ -37,12 +37,6 @@ pub(crate) fn at(grid: SquareGrid, x: u32, y: u32) -> CellId {
     CellId::new(y * grid.width() + x)
 }
 
-// It takes one number of the generator, whatever the length is.
-pub(crate) fn pick<I: Iterator>(make: impl Fn() -> I, rng: &mut Rng) -> Option<I::Item> {
-    let index = rng.index(make().count())?;
-    make().nth(index)
-}
-
 // A grid that breaks its contract could give a neighbor that is not in the grid.
 pub(crate) fn neighbors_inside<G: Grid>(grid: &G, cell: CellId) -> impl Iterator<Item = CellId> {
     grid.neighbors(cell)
@@ -57,21 +51,6 @@ fn random_cell(count: usize, rng: &mut Rng) -> Option<CellId> {
 mod tests {
     use super::*;
     use crate::Seed;
-
-    #[test]
-    fn picks_the_item_of_the_reference_index() {
-        let mut rng = Rng::new(Seed::new(7));
-        let picked: Vec<_> = (0..6).map(|_| pick(|| 10..20, &mut rng)).collect();
-        assert_eq!(
-            picked,
-            [Some(17), Some(14), Some(16), Some(13), Some(14), Some(15)]
-        );
-    }
-
-    #[test]
-    fn picks_nothing_from_nothing() {
-        assert_eq!(pick(|| 0..0, &mut Rng::new(Seed::new(1))), None);
-    }
 
     #[test]
     fn picks_a_random_cell_inside_the_grid() {

@@ -1,7 +1,7 @@
 use crate::cell_set::CellSet;
 use crate::{CellId, Generator, Grid, Rng, Step};
 
-use super::{neighbors_inside, pick, random_cell};
+use super::{neighbors_inside, random_cell};
 
 /// The depth first search algorithm, also called the recursive backtracker.
 ///
@@ -40,7 +40,7 @@ impl<G: Grid> Generator<G> for DepthFirst {
             while let Some(&cell) = stack.last() {
                 let unseen =
                     || neighbors_inside(grid, cell).filter(|other| !visited.contains(*other));
-                if let Some(next) = pick(unseen, &mut rng) {
+                if let Some(next) = rng.pick(unseen) {
                     visited.insert(next);
                     stack.push(next);
                     return Some(Step::Open(cell, next));

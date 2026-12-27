@@ -1,7 +1,7 @@
 use crate::cell_set::CellSet;
 use crate::{CellId, Generator, Grid, Rng, Step};
 
-use super::{neighbors_inside, pick, random_cell};
+use super::{neighbors_inside, random_cell};
 
 /// Prim's algorithm: the maze grows from one cell, one neighbor at a time.
 ///
@@ -42,10 +42,8 @@ impl<G: Grid> Generator<G> for Prim {
         std::iter::from_fn(move || {
             let index = rng.index(frontier.len())?;
             let cell = frontier.swap_remove(index);
-            let from = pick(
-                || neighbors_inside(grid, cell).filter(|other| in_maze.contains(*other)),
-                &mut rng,
-            )?;
+            let from =
+                rng.pick(|| neighbors_inside(grid, cell).filter(|other| in_maze.contains(*other)))?;
             in_maze.insert(cell);
             list_neighbors(grid, cell, &mut listed, &mut frontier);
             Some(Step::Open(from, cell))
