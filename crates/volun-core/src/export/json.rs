@@ -1,9 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::{
-    CellId, GridError, GridKind, HexagonalGrid, Limits, Maze, MazeError, PolarGrid, SquareGrid,
-    ToroidalGrid, TriangularGrid,
-};
+use crate::grids::KnownGrid;
+use crate::{CellId, GridError, GridKind, GridSize, Limits, Maze, MazeError};
 
 const FORMAT: u32 = 1;
 
@@ -47,19 +45,46 @@ struct Header {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-struct File {
+struct File<G> {
     format: u32,
     #[serde(default)]
     volun_forge: String,
-    grid: GridFile,
+    grid: G,
     entry: u32,
     exit: u32,
     passages: Vec<[u32; 2]>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize)]
+struct WrittenGrid {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    width: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    height: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rings: Option<u32>,
+}
+
+impl WrittenGrid {
+    fn new<G: KnownGrid>(grid: &G) -> Self {
+        let (width, height, rings) = match grid.size() {
+            GridSize::Rectangle { width, height } => (Some(width), Some(height), None),
+            GridSize::Rings(rings) => (None, None, Some(rings)),
+        };
+        Self {
+            kind: G::KIND.name(),
+            width,
+            height,
+            rings,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
-pub enum GridFile {
+enum ReadGrid {
     Square { width: u32, height: u32 },
     Toroidal { width: u32, height: u32 },
     Hexagonal { width: u32, height: u32 },
@@ -67,91 +92,44 @@ pub enum GridFile {
     Polar { rings: u32 },
 }
 
-impl GridFile {
-    const fn kind(&self) -> GridKind {
-        match self {
-            Self::Square { .. } => GridKind::Square,
-            Self::Toroidal { .. } => GridKind::Toroidal,
-            Self::Hexagonal { .. } => GridKind::Hexagonal,
-            Self::Triangular { .. } => GridKind::Triangular,
-            Self::Polar { .. } => GridKind::Polar,
-        }
+impl ReadGrid {
+    const fn parts(self) -> (GridKind, GridSize) {
+        let (kind, width, height) = match self {
+            Self::Polar { rings } => return (GridKind::Polar, GridSize::Rings(rings)),
+            Self::Square { width, height } => (GridKind::Square, width, height),
+            Self::Toroidal { width, height } => (GridKind::Toroidal, width, height),
+            Self::Hexagonal { width, height } => (GridKind::Hexagonal, width, height),
+            Self::Triangular { width, height } => (GridKind::Triangular, width, height),
+        };
+        (kind, GridSize::Rectangle { width, height })
+    }
+
+    fn build<G: KnownGrid>(self, limits: Limits) -> Result<G, JsonError> {
+        let (found, size) = self.parts();
+        let grid = (found == G::KIND)
+            .then(|| G::from_size(size, limits))
+            .flatten()
+            .ok_or(JsonError::WrongGrid {
+                found,
+                wanted: G::KIND,
+            })?;
+        Ok(grid?)
     }
 }
 
 #[derive(Debug, Deserialize)]
 struct Peek {
-    grid: GridFile,
+    grid: ReadGrid,
 }
-
-mod sealed {
-    use super::{GridFile, JsonError, Limits};
-
-    pub trait FileGrid: crate::Grid + Sized {
-        fn describe(&self) -> GridFile;
-
-        fn build(file: &GridFile, limits: Limits) -> Result<Self, JsonError>;
-    }
-}
-
-use sealed::FileGrid;
 
 /// A grid that a maze can be written on as JSON.
 ///
 /// It is implemented by the grids of the library only.
-pub trait JsonGrid: FileGrid + Copy {}
+pub trait JsonGrid: KnownGrid {}
 
-impl<G: FileGrid + Copy> JsonGrid for G {}
+impl<G: KnownGrid> JsonGrid for G {}
 
-macro_rules! sided_grid {
-    ($grid:ident, $variant:ident) => {
-        impl sealed::FileGrid for $grid {
-            fn describe(&self) -> GridFile {
-                GridFile::$variant {
-                    width: self.width(),
-                    height: self.height(),
-                }
-            }
-
-            fn build(file: &GridFile, limits: Limits) -> Result<Self, JsonError> {
-                match *file {
-                    GridFile::$variant { width, height } => {
-                        Ok(Self::with_limits(width, height, limits)?)
-                    }
-                    ref other => Err(JsonError::WrongGrid {
-                        found: other.kind(),
-                        wanted: GridKind::$variant,
-                    }),
-                }
-            }
-        }
-    };
-}
-
-sided_grid!(SquareGrid, Square);
-sided_grid!(ToroidalGrid, Toroidal);
-sided_grid!(HexagonalGrid, Hexagonal);
-sided_grid!(TriangularGrid, Triangular);
-
-impl sealed::FileGrid for PolarGrid {
-    fn describe(&self) -> GridFile {
-        GridFile::Polar {
-            rings: self.rings(),
-        }
-    }
-
-    fn build(file: &GridFile, limits: Limits) -> Result<Self, JsonError> {
-        match *file {
-            GridFile::Polar { rings } => Ok(Self::with_limits(rings, limits)?),
-            ref other => Err(JsonError::WrongGrid {
-                found: other.kind(),
-                wanted: GridKind::Polar,
-            }),
-        }
-    }
-}
-
-fn file_of<G: JsonGrid>(maze: &Maze<G>) -> File {
+fn file_of<G: JsonGrid>(maze: &Maze<G>) -> File<WrittenGrid> {
     let grid = *maze.grid();
     let mut passages: Vec<[u32; 2]> = grid
         .cells()
@@ -165,7 +143,7 @@ fn file_of<G: JsonGrid>(maze: &Maze<G>) -> File {
     File {
         format: FORMAT,
         volun_forge: env!("CARGO_PKG_VERSION").to_owned(),
-        grid: grid.describe(),
+        grid: WrittenGrid::new(&grid),
         entry: maze.entry().value(),
         exit: maze.exit().value(),
         passages,
@@ -174,8 +152,8 @@ fn file_of<G: JsonGrid>(maze: &Maze<G>) -> File {
 
 fn read<G: JsonGrid>(text: &str, limits: Limits) -> Result<Maze<G>, JsonError> {
     check_format(text)?;
-    let file: File = serde_json::from_str(text)?;
-    let mut maze = Maze::new(G::build(&file.grid, limits)?);
+    let file: File<ReadGrid> = serde_json::from_str(text)?;
+    let mut maze = Maze::new(file.grid.build(limits)?);
     for [first, second] in file.passages {
         maze.open(CellId::new(first), CellId::new(second))?;
     }
@@ -212,7 +190,7 @@ impl GridKind {
     pub fn of_json(text: &str) -> Result<Self, JsonError> {
         check_format(text)?;
         let peek: Peek = serde_json::from_str(text)?;
-        Ok(peek.grid.kind())
+        Ok(peek.grid.parts().0)
     }
 }
 
@@ -294,7 +272,9 @@ mod tests {
         BinaryTree, DepthFirst, Kruskal, RecursiveDivision, Sidewinder, Wilson,
     };
     use crate::testing::reference_maze;
-    use crate::{GridKind, HexagonalGrid, Percent, PolarGrid, Seed, ToroidalGrid, TriangularGrid};
+    use crate::{
+        GridKind, HexagonalGrid, Percent, PolarGrid, Seed, SquareGrid, ToroidalGrid, TriangularGrid,
+    };
     use serde_json::Value;
 
     fn reference_json() -> String {

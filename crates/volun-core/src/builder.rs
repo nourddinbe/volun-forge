@@ -42,9 +42,7 @@ pub struct MazeBuilder<G: Grid, A, S> {
     grid: G,
     generator: A,
     seed: S,
-    entry: Option<CellId>,
-    exit: Option<CellId>,
-    braid: Option<Percent>,
+    finish: Finish,
     target: Target,
 }
 
@@ -56,9 +54,11 @@ impl<G: Grid> Maze<G> {
             grid,
             generator: NotSet,
             seed: NotSet,
-            entry: None,
-            exit: None,
-            braid: None,
+            finish: Finish {
+                entry: None,
+                exit: None,
+                braid: None,
+            },
             target: Target::new(),
         }
     }
@@ -72,9 +72,7 @@ impl<G: Grid, A, S> MazeBuilder<G, A, S> {
             grid: self.grid,
             generator,
             seed: self.seed,
-            entry: self.entry,
-            exit: self.exit,
-            braid: self.braid,
+            finish: self.finish,
             target: self.target,
         }
     }
@@ -86,9 +84,7 @@ impl<G: Grid, A, S> MazeBuilder<G, A, S> {
             grid: self.grid,
             generator: self.generator,
             seed: seed.into(),
-            entry: self.entry,
-            exit: self.exit,
-            braid: self.braid,
+            finish: self.finish,
             target: self.target,
         }
     }
@@ -96,14 +92,14 @@ impl<G: Grid, A, S> MazeBuilder<G, A, S> {
     /// Sets the entry. It is the first cell when it is not set.
     #[must_use]
     pub fn entry(mut self, cell: CellId) -> Self {
-        self.entry = Some(cell);
+        self.finish.entry = Some(cell);
         self
     }
 
     /// Sets the exit. It is the last cell when it is not set.
     #[must_use]
     pub fn exit(mut self, cell: CellId) -> Self {
-        self.exit = Some(cell);
+        self.finish.exit = Some(cell);
         self
     }
 
@@ -115,7 +111,7 @@ impl<G: Grid, A, S> MazeBuilder<G, A, S> {
     /// maze that the generator makes.
     #[must_use]
     pub fn braid(mut self, percent: Percent) -> Self {
-        self.braid = Some(percent);
+        self.finish.braid = Some(percent);
         self
     }
 
@@ -161,16 +157,11 @@ impl<G: Grid, A: Generator<G>> MazeBuilder<G, A, Seed> {
     /// no maze meets the target in its attempts.
     pub fn build(self) -> Result<Maze<G>, MazeError> {
         self.check_cells()?;
-        let finish = Finish {
-            entry: self.entry,
-            exit: self.exit,
-            braid: self.braid,
-        };
         let mut grid = self.grid;
         for attempt in 0..self.target.attempts().max(1) {
             let seed = attempt_seed(self.seed, attempt);
             let maze = Maze::generate(grid, &self.generator, seed)?;
-            let maze = finish.apply(maze, seed)?;
+            let maze = self.finish.apply(maze, seed)?;
             if self.target.is_met_by(&maze) {
                 return Ok(maze);
             }
@@ -180,7 +171,7 @@ impl<G: Grid, A: Generator<G>> MazeBuilder<G, A, Seed> {
     }
 
     fn check_cells(&self) -> Result<(), MazeError> {
-        let outside = [self.entry, self.exit]
+        let outside = [self.finish.entry, self.finish.exit]
             .into_iter()
             .flatten()
             .any(|cell| !self.grid.contains(cell));
@@ -191,6 +182,7 @@ impl<G: Grid, A: Generator<G>> MazeBuilder<G, A, Seed> {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
 struct Finish {
     entry: Option<CellId>,
     exit: Option<CellId>,

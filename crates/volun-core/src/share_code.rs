@@ -6,8 +6,8 @@ use crate::generators::{
     Prim, RecursiveDivision, Sidewinder, Wilson,
 };
 use crate::{
-    Grid, GridError, GridKind, HexagonalGrid, Limits, Maze, MazeError, Percent, PolarGrid, Seed,
-    SquareGrid, ToroidalGrid, TriangularGrid,
+    Grid, GridError, GridKind, GridSize, HexagonalGrid, Limits, Maze, MazeError, Percent,
+    PolarGrid, Seed, SquareGrid, ToroidalGrid, TriangularGrid,
 };
 
 const ECHO_LIMIT: usize = 32;
@@ -185,34 +185,6 @@ pub enum ShareCodeError {
     Maze(#[from] MazeError),
 }
 
-/// The size of the grid of a share code.
-///
-/// ```
-/// use volun_core::GridSize;
-///
-/// let size = GridSize::Rectangle { width: 40, height: 30 };
-/// assert_ne!(size, GridSize::Rings(12));
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum GridSize {
-    /// The columns and the rows of every grid but the polar one.
-    Rectangle {
-        /// The number of columns.
-        width: u32,
-        /// The number of rows.
-        height: u32,
-    },
-    /// The rings of a polar grid.
-    Rings(u32),
-}
-
-impl GridSize {
-    const fn fits(self, grid: GridKind) -> bool {
-        matches!(grid, GridKind::Polar) == matches!(self, Self::Rings(_))
-    }
-}
-
 /// A short text that rebuilds a maze.
 ///
 /// It holds the generation, the algorithm, the grid, the size, the seed and, if
@@ -377,7 +349,8 @@ impl ShareCode {
                 wanted: G::KIND,
             });
         }
-        let grid = G::from_size(self.size, limits)?;
+        let grid = G::from_size(self.size, limits)
+            .ok_or(ShareCodeError::SizeNotForGrid { grid: self.grid })??;
         G::carve(self, grid)
     }
 }
@@ -390,22 +363,13 @@ pub trait CodeGrid: sealed::CodeGridParts {}
 impl<G: sealed::CodeGridParts> CodeGrid for G {}
 
 mod sealed {
-    use super::{GridKind, GridSize, Limits, Maze, ShareCode, ShareCodeError};
-    use crate::Grid;
+    use super::{Maze, ShareCode, ShareCodeError, carve_generic};
+    use crate::grids::KnownGrid;
 
-    pub trait CodeGridParts: Grid + Copy {
-        const KIND: GridKind;
-
-        fn from_size(size: GridSize, limits: Limits) -> Result<Self, ShareCodeError>;
-
-        fn carve(code: &ShareCode, grid: Self) -> Result<Maze<Self>, ShareCodeError>;
-    }
-}
-
-fn rectangle_of(size: GridSize, grid: GridKind) -> Result<(u32, u32), ShareCodeError> {
-    match size {
-        GridSize::Rectangle { width, height } => Ok((width, height)),
-        GridSize::Rings(_) => Err(ShareCodeError::SizeNotForGrid { grid }),
+    pub trait CodeGridParts: KnownGrid {
+        fn carve(code: &ShareCode, grid: Self) -> Result<Maze<Self>, ShareCodeError> {
+            carve_generic(code, grid)
+        }
     }
 }
 
@@ -433,13 +397,6 @@ fn carve_generic<G: Grid>(code: &ShareCode, grid: G) -> Result<Maze<G>, ShareCod
 }
 
 impl sealed::CodeGridParts for SquareGrid {
-    const KIND: GridKind = GridKind::Square;
-
-    fn from_size(size: GridSize, limits: Limits) -> Result<Self, ShareCodeError> {
-        let (width, height) = rectangle_of(size, Self::KIND)?;
-        Ok(Self::with_limits(width, height, limits)?)
-    }
-
     fn carve(code: &ShareCode, grid: Self) -> Result<Maze<Self>, ShareCodeError> {
         let builder = Maze::builder(grid).seed(code.seed).braid(code.braid);
         Ok(match code.algorithm {
@@ -452,50 +409,10 @@ impl sealed::CodeGridParts for SquareGrid {
     }
 }
 
-macro_rules! rectangular_code_grid {
-    ($grid:ty, $kind:expr) => {
-        impl sealed::CodeGridParts for $grid {
-            const KIND: GridKind = $kind;
-
-            fn from_size(size: GridSize, limits: Limits) -> Result<Self, ShareCodeError> {
-                let (width, height) = rectangle_of(size, Self::KIND)?;
-                Ok(Self::with_limits(width, height, limits)?)
-            }
-
-            fn carve(code: &ShareCode, grid: Self) -> Result<Maze<Self>, ShareCodeError> {
-                carve_generic(code, grid)
-            }
-        }
-    };
-}
-
-rectangular_code_grid!(ToroidalGrid, GridKind::Toroidal);
-rectangular_code_grid!(HexagonalGrid, GridKind::Hexagonal);
-rectangular_code_grid!(TriangularGrid, GridKind::Triangular);
-
-impl sealed::CodeGridParts for PolarGrid {
-    const KIND: GridKind = GridKind::Polar;
-
-    fn from_size(size: GridSize, limits: Limits) -> Result<Self, ShareCodeError> {
-        match size {
-            GridSize::Rings(rings) => Ok(Self::with_limits(rings, limits)?),
-            GridSize::Rectangle { .. } => Err(ShareCodeError::SizeNotForGrid { grid: Self::KIND }),
-        }
-    }
-
-    fn carve(code: &ShareCode, grid: Self) -> Result<Maze<Self>, ShareCodeError> {
-        carve_generic(code, grid)
-    }
-}
-
-impl fmt::Display for GridSize {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Rectangle { width, height } => write!(formatter, "{width}x{height}"),
-            Self::Rings(rings) => write!(formatter, "{rings}"),
-        }
-    }
-}
+impl sealed::CodeGridParts for ToroidalGrid {}
+impl sealed::CodeGridParts for HexagonalGrid {}
+impl sealed::CodeGridParts for TriangularGrid {}
+impl sealed::CodeGridParts for PolarGrid {}
 
 impl fmt::Display for ShareCode {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

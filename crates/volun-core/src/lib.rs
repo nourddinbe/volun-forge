@@ -36,6 +36,7 @@ mod cell;
 mod cell_set;
 pub mod export;
 mod fill;
+mod flood;
 mod generator;
 pub mod generators;
 mod grid;
@@ -62,8 +63,8 @@ pub use export::PngError;
 pub use generator::{Generator, Step};
 pub use grid::Grid;
 pub use grids::{
-    GridError, GridKind, HexagonalGrid, Point, PolarGrid, Segment, Shape, SquareGrid, ToroidalGrid,
-    TriangularGrid,
+    GridError, GridKind, GridSize, HexagonalGrid, Point, PolarGrid, Segment, Shape, SquareGrid,
+    ToroidalGrid, TriangularGrid,
 };
 pub use limits::Limits;
 pub use locks::Lock;
@@ -71,6 +72,6 @@ pub use maze::{Maze, MazeError, Walk};
 pub use metrics::Metrics;
 pub use percent::Percent;
 pub use rng::{Rng, Seed};
-pub use share_code::{Algorithm, CodeGrid, GridSize, ShareCode, ShareCodeError};
+pub use share_code::{Algorithm, CodeGrid, ShareCode, ShareCodeError};
 pub use solver::{Solution, Solver};
 pub use target::Target;

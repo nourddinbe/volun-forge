@@ -1,7 +1,5 @@
-use std::collections::VecDeque;
-
 use crate::CellId;
-use crate::cell_set::CellSet;
+use crate::flood::flood;
 
 /// The shape of a maze: how many cells it has and which ones touch.
 ///
@@ -65,21 +63,7 @@ pub trait Grid {
         if count == 0 {
             return true;
         }
-        // It goes over a grid and not over a maze, so it cannot use `Maze::walk`.
-        let start = CellId::new(0);
-        let mut seen = CellSet::new(count);
-        seen.insert(start);
-        let mut queue = VecDeque::from([start]);
-        let mut reached = 1;
-        while let Some(cell) = queue.pop_front() {
-            for next in self.neighbors(cell) {
-                if seen.insert(next) {
-                    reached += 1;
-                    queue.push_back(next);
-                }
-            }
-        }
-        reached == count
+        flood(count, CellId::new(0), |cell| self.neighbors(cell)).count() == count
     }
 
     /// Returns every pair of cells that touch, once, with the smaller cell first.

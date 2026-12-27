@@ -1,6 +1,4 @@
-use std::collections::VecDeque;
-
-use crate::cell_set::CellSet;
+use crate::flood::flood;
 use crate::{CellId, Generator, Grid, Maze, MazeError, Rng, Step};
 
 use super::{neighbors_inside, pick};
@@ -196,18 +194,8 @@ fn grow<I: Iterator<Item = CellId>>(
     next: impl Fn(CellId) -> I,
 ) -> Vec<Option<CellId>> {
     let mut parents = vec![None; count];
-    let mut reached = CellSet::new(count);
-    reached.insert(root);
-    let mut queue = VecDeque::from([root]);
-    while let Some(cell) = queue.pop_front() {
-        for other in next(cell) {
-            if reached.insert(other)
-                && let Some(parent) = parents.get_mut(other.index())
-            {
-                *parent = Some(cell);
-                queue.push_back(other);
-            }
-        }
+    for reached in flood(count, root, next) {
+        parents[reached.cell.index()] = reached.from;
     }
     parents
 }
